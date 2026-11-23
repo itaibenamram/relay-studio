@@ -1,0 +1,49 @@
+# Relay Studio
+
+Relay Studio is an editor for animated isometric system diagrams. Arrange components, connect them, and use the storyboard to reveal the flow step by step. Export playable HTML, SVG, PNG, or editable project JSON.
+
+[Open Relay Studio](https://relay-diagram-studio.itaybenamram.chatgpt.site/)
+
+## Create a diagram with an agent
+
+Connect the **Relay Studio** plugin and ask the agent to create a diagram. The `create_diagram` tool takes a small graph and returns one link to the editable result. The tool places components, assigns colors, routes connections, and animates traffic. When you want a walkthrough, give the tool scene titles and a 1-based `step` for each component or connection that appears later.
+
+Example tool arguments:
+
+```json
+{
+  "title": "Checkout",
+  "scenes": ["Send request", "Save order", "Process event"],
+  "nodes": [
+    { "id": "web", "type": "client", "label": "Browser" },
+    { "id": "api", "type": "server", "label": "Checkout API" },
+    { "id": "db", "type": "database", "label": "Orders", "step": 2 },
+    { "id": "queue", "type": "queue", "step": 3 },
+    { "id": "job", "type": "worker", "label": "Fulfillment", "step": 3 }
+  ],
+  "edges": [
+    { "from": "web", "to": "api", "label": "POST /orders" },
+    { "from": "api", "to": "db", "label": "Write order" },
+    { "from": "api", "to": "queue", "label": "order.created", "kind": "event" },
+    { "from": "queue", "to": "job", "kind": "event" }
+  ]
+}
+```
+
+Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, and `note`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement.
+
+The private Site stores the generated project and gives the agent a short link. The editor keeps changes to that project in the current browser. Export project JSON to move those edits between devices.
+
+## Run locally
+
+Requires Node.js 20 or newer. There are no package installs.
+
+```sh
+npm run dev
+npm test
+npm run build
+```
+
+Open http://localhost:4173. The local preview stores generated projects in memory until the process stops. It exposes the same JSON-RPC endpoint at `POST /mcp` for testing. The hosted Worker uses the `BUCKET` R2 binding. The build packages the Worker at `dist/server/index.js`.
+
+Editor source is in `web/`, diagram compilation is in `worker/authoring.js`, and MCP transport and storage are in `worker/index.js`.
