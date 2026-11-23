@@ -1,9 +1,18 @@
+import { components, colors, flowColors, icon, esc } from './catalog.js';
 import {
-  W, H, MIN_SCALE, MAX_SCALE, components, colors, flowColors, icon, esc, paletteArt, exampleProject,
-  drawDiagram, visibleScene, enclosingBox, nodeBox, applyScene, selectionFrame, resizeComponent,
+  drawDiagram, diagramBox, nodeBox, applyScene, selectionFrame, resizeComponent, paletteArt,
 } from './diagram.js';
+import {
+  W, H, MIN_SCALE, MAX_SCALE, LIMITS, AREA_DEFAULTS, AREA_MIN_SIZE, AREA_MAX_SIZE,
+  sceneContents, validateProject, exampleProject,
+} from './project.js';
+import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
+import { exportedHTML, exportedSVG } from './export.js';
+import { inspectorMarkup } from './inspector.js';
 
 const $ = id => document.getElementById(id);
+const itemSelector = '[data-node], [data-edge], [data-area]';
+const collections = { node:'nodes', edge:'edges', area:'areas' };
 const diagram = $('diagram');
 const labelEditor = $('canvas-label-editor');
 const sceneList = $('scenes');
@@ -60,7 +69,7 @@ if (diagramId && !loadedDraft) {
     selection = null;
   } catch {
     diagramLoadFailed = true;
-    project = { version:1, title:'Diagram unavailable', scenes:[{id:'empty',title:'Scene',duration:4}], nodes:[], edges:[] };
+    project = { version:1, title:'Diagram unavailable', scenes:[{id:'empty',title:'Scene',duration:4}], nodes:[], edges:[], areas:[] };
     sceneId = 'empty';
     selection = null;
   }
@@ -118,9 +127,7 @@ function getScene() {
 }
 
 function getSelected() {
-  if (selection?.type === 'node') return project.nodes.find(item => item.id === selection.id);
-  if (selection?.type === 'edge') return project.edges.find(item => item.id === selection.id);
-  return getScene();
+  return selection ? project[collections[selection.type]].find(item=>item.id===selection.id) : getScene();
 }
 
 function goToScene(id, { inspect = false, animate = true } = {}) {
@@ -138,7 +145,9 @@ function render(keepInspector = false, diagramOptions) {
   if (document.activeElement !== $('project-title')) $('project-title').value = project.title;
   const nouns = (number,word) => number + ' ' + word + (number === 1 ? '' : 's');
   $('project-summary').textContent = [
-    nouns(project.nodes.length, 'component'), nouns(project.edges.length, 'connection'), nouns(project.scenes.length, 'scene'),
+    nouns(project.nodes.length, 'component'), nouns(project.edges.length, 'connection'),
+    ...(project.areas.length ? [nouns(project.areas.length, 'area')] : []),
+    nouns(project.scenes.length, 'scene'),
   ].join('  ·  ');
   $('undo').disabled = undoStack.length === 0;
   $('redo').disabled = redoStack.length === 0;
@@ -162,21 +171,22 @@ function renderDiagram({reuse = false, animate = true} = {}) {
   const boxH = boxW / aspect;
   viewBox = { x: camera.x-boxW/2, y: camera.y-boxH/2, width: boxW, height: boxH };
   diagram.setAttribute('viewBox', [viewBox.x,viewBox.y,viewBox.width,viewBox.height].join(' '));
+  const scene = sceneContents(project,sceneId);
   if (reuse) {
     applyScene(diagram,project.scenes.findIndex(item=>item.id===sceneId),animate && !reducedMotion);
-    for (const item of diagram.querySelectorAll('[data-node], [data-edge]')) {
-      const id = item.dataset.node ?? item.dataset.edge;
+    for (const item of diagram.querySelectorAll(itemSelector)) {
+      const id = item.dataset.node ?? item.dataset.edge ?? item.dataset.area;
       item.classList.toggle('is-selected', !presenting && (id===selection?.id || id===connectFrom));
     }
   } else {
-    const focused = document.activeElement?.closest('#diagram [data-node], #diagram [data-edge]');
+    const focused = diagram.contains(document.activeElement) ? document.activeElement.closest(itemSelector) : null;
     diagram.classList.remove('instant-scene');
     diagram.innerHTML = drawDiagram(project, sceneId, {
       selection: presenting ? null : selection,
       grid, connectFrom, editor: true, box: viewBox, allStages:true,
     });
     if (focused) {
-      const target = focused.dataset.node ? 'data-node' : 'data-edge';
+      const target = focused.dataset.node ? 'data-node' : focused.dataset.edge ? 'data-edge' : 'data-area';
       const id = focused.getAttribute(target);
       Array.from(diagram.querySelectorAll('[' + target + ']:not(.scene-hidden)')).find(item=>item.getAttribute(target)===id)?.focus({ preventScroll:true });
     }
@@ -184,33 +194,36 @@ function renderDiagram({reuse = false, animate = true} = {}) {
   const frameNode = !presenting && (tool==='select' && selection?.type==='node' ? getSelected() :
     tool==='connect' && project.nodes.find(node=>node.id===connectFrom));
   const overlay = $('selection-overlay');
-  const onScene = frameNode && visibleScene(project,sceneId).byId.has(frameNode.id);
+  const onScene = frameNode && scene.byId.has(frameNode.id);
   overlay.innerHTML = onScene && width > 0 ? selectionFrame(frameNode,boxW/width) : '';
   diagram.setAttribute('aria-label', presenting ? 'Animated isometric diagram' : 'Editable isometric diagram');
   diagram.classList.toggle('connecting', tool==='connect' && !presenting);
   diagram.classList.toggle('panning', tool==='pan');
+  diagram.classList.toggle('drawing-area',tool==='area' && !presenting);
   updatePlayback();
   $('zoom-level').textContent = Math.round(camera.zoom*100) + '%';
   $('grid-toggle').setAttribute('aria-pressed', String(grid));
   $('view-status').textContent = presenting ? getScene().title : tool === 'connect' ?
-    (connectFrom ? 'Select the destination' : 'Select the starting component') : tool === 'pan' ? 'Drag to pan' : getScene().title;
-  const { nodes, edges } = visibleScene(project,sceneId);
+    (connectFrom ? 'Select the destination' : 'Select the starting component') : tool === 'pan' ? 'Drag to pan' :
+    tool === 'area' ? 'Drag around components to group them' : getScene().title;
+  const { nodes,edges,areas } = scene;
   $('legend').hidden = !edges.some(edge => edge.motion === 'flow');
   $('legend').innerHTML = Object.entries(flowColors).filter(([kind]) =>
     edges.some(edge => edge.kind === kind && edge.motion === 'flow')).map(([kind,color]) =>
     '<span><i style="background:' + color + '"></i>' + kind[0].toUpperCase() + kind.slice(1) + '</span>').join('');
-  $('empty-canvas').hidden = !!nodes.length;
-  if (!nodes.length) {
+  $('empty-canvas').hidden = nodes.length>0 || areas.length>0 || tool==='area';
+  if (!$('empty-canvas').hidden) {
     $('empty-canvas').innerHTML = presenting ? '<strong>This scene is empty</strong>' :
       '<strong>Add a component</strong><span>Drag one from the library or click to place it.</span>';
   }
 }
 
 function renderLayers() {
-  $('layer-count').textContent = project.nodes.length + project.edges.length;
-  const vis = visibleScene(project,sceneId);
+  $('layer-count').textContent = project.nodes.length + project.edges.length + project.areas.length;
+  const vis = sceneContents(project,sceneId);
   const nodeIds = new Set(vis.nodes.map(node => node.id));
   const edgeIds = new Set(vis.edges.map(edge => edge.id));
+  const areaIds = new Set(vis.areas.map(area=>area.id));
   const row = (item,type,name,symbol,tone,visible) => {
     const active = selection?.id === item.id && selection.type === type;
     return '<button class="layer' + (active ? ' selected' : '') + (visible ? '' : ' off-scene') +
@@ -220,6 +233,7 @@ function renderLayers() {
       (visible ? '' : '<span class="layer-indicator" title="Appears in a later scene">·</span>') + '</button>';
   };
   $('layers').innerHTML = [
+    ...project.areas.map(area=>row(area,'area',area.title,'area',colors[area.color].ink,areaIds.has(area.id))),
     ...project.nodes.map(node => row(node,'node',node.title,node.type,colors[node.color].ink,nodeIds.has(node.id))),
     ...project.edges.map(edge => row(edge,'edge',edge.title || 'Connection','connect',flowColors[edge.kind],edgeIds.has(edge.id))),
   ].join('');
@@ -242,67 +256,9 @@ function renderScenes() {
   }
 }
 
-function field(label, name, value, placeholder = '', max = 42) {
-  return '<label>' + label + '<input class="pane-input" data-field="' + name + '" value="' + esc(value) +
-    '" placeholder="' + placeholder + '" maxlength="' + max + '"></label>';
-}
-
-function choose(label,name,value,options) {
-  return '<label>' + label + '<select aria-label="' + label + '" class="pane-input" data-field="' + name + '">' +
-    options.map(([id,title]) => '<option value="' + esc(id) + '"' + (id===value ? ' selected' : '') + '>' +
-      esc(title) + '</option>').join('') + '</select></label>';
-}
-
-function actions(options) {
-  return '<div class="inspector-section"><div class="inspector-actions">' +
-    options.map(([id,title,symbol]) => '<button class="button secondary' + (id==='delete' ? ' danger' : '') +
-      '" data-inspect-action="' + id + '">' + icon(symbol) + esc(title) + '</button>').join('') + '</div></div>';
-}
-
-function inspectorCard(symbol,title,subtitle) {
-  return '<div class="selected-card"><span class="selected-icon">' + icon(symbol) +
-    '</span><span class="selected-meta"><strong>' + esc(title) + '</strong><small>' + esc(subtitle) + '</small></span></div>';
-}
-
 function renderInspector() {
-  const item = getSelected();
-  if (!item) {
-    selection = null;
-    renderInspector();
-    return;
-  }
-  const revealOptions = project.scenes.map(scene => [scene.id,scene.title]);
-  let details;
-  if (selection?.type === 'node') {
-    details = inspectorCard(item.type,item.title,components[item.type].name) + '<div class="properties">' +
-      field('Label','title',item.title,'Component name',32) + field('Subtitle','detail',item.detail,'Optional subtitle',48) +
-      choose('Component type','type',item.type,Object.entries(components).map(([id,type]) => [id,type.name])) +
-      '<div class="field">Color<div class="swatches" aria-label="Component color">' +
-      Object.entries(colors).map(([key,color]) => '<button class="swatch" style="--swatch:' + color.left + '" data-color="' +
-        key + '" aria-label="' + color.label + '" title="' + color.label + '" aria-pressed="' + (item.color === key) + '"></button>').join('') + '</div></div>' +
-      '<label>Scale (%)<input type="number" class="pane-input" data-field="size" min="' + MIN_SCALE + '" max="' +
-        MAX_SCALE + '" value="' + item.size + '"><span class="field-hint">Drag a corner to resize.</span></label>' +
-      choose('Appears in','reveal',item.reveal,revealOptions) + '</div>' +
-      actions([['connect','Connect','connect'],['duplicate','Duplicate','copy'],['delete','Delete','trash']]);
-  } else if (selection?.type === 'edge') {
-    const from = project.nodes.find(node => node.id === item.from);
-    const to = project.nodes.find(node => node.id === item.to);
-    details = inspectorCard('connect',item.title || 'Connection',from.title + ' → ' + to.title) + '<div class="properties">' +
-      field('Label','title',item.title,'Optional label',38) +
-      choose('Signal','kind',item.kind,[['request','Request'],['event','Event'],['response','Response']]) +
-      choose('Motion','motion',item.motion,[['flow','Moving packets'],['off','Still']]) +
-      choose('Route','route',item.route,[['angled','Angled'],['straight','Straight']]) +
-      choose('Appears in','reveal',item.reveal,revealOptions) + '</div>' +
-      actions([['reverse','Reverse','connect'],['delete','Delete','trash']]);
-  } else {
-    const index = project.scenes.indexOf(item);
-    details = inspectorCard('film',item.title,'Scene ' + (index+1) + ' of ' + project.scenes.length) + '<div class="properties">' +
-      field('Scene title','title',item.title,'Scene name',32) +
-      '<label>Duration (seconds)<input type="number" class="pane-input" data-field="duration" min="1" max="60" value="' + item.duration + '"></label>' +
-      '</div><div class="inspector-section"><h3>Scene visibility</h3><p class="inspector-note">Set “Appears in” on a component or connection to reveal it in that scene.</p></div>' +
-      (project.scenes.length > 1 ? '<div class="properties">' + actions([['delete','Delete scene','trash']]) + '</div>' : '');
-  }
-  inspector.innerHTML = details;
+  if (!getSelected()) selection = null;
+  inspector.innerHTML = inspectorMarkup(project,selection?.type,getSelected());
 }
 
 function updatePlayback() {
@@ -382,10 +338,10 @@ function showToast(message) {
 
 function addNode(type,point) {
   if (presenting || !components[type]) return;
-  if (project.nodes.length >= 100) { showToast('This project already has 100 components.'); return; }
+  if (project.nodes.length >= LIMITS.nodes) { showToast('This project already has '+LIMITS.nodes+' components.'); return; }
   const id = freshId();
   if (!point) {
-    const obstacles = visibleScene(project,sceneId).nodes.map(node=>nodeBox(node,true));
+    const obstacles = sceneContents(project,sceneId).nodes.map(node=>nodeBox(node,true));
     const offsets = [[0,0],[-172,0],[172,0],[0,-150],[0,150],[-176,-150],[176,-150],[-176,150],[176,150]];
     const candidates = offsets.map(([dx,dy]) => ({ x:camera.x+dx, y:camera.y+dy }));
     point = candidates.find(candidate => {
@@ -403,6 +359,32 @@ function addNode(type,point) {
     stopSequence();
   });
   setTool('select');
+}
+
+function addArea(first,last,before) {
+  if (project.areas.length>=LIMITS.areas) { showToast('This diagram already has '+LIMITS.areas+' areas.'); return; }
+  const members = areaMembersInBox(sceneContents(project,sceneId).nodes,first,last);
+  const id = freshId();
+  remember(before);
+  project.areas.push({
+    ...AREA_DEFAULTS,...drawnArea(first,last),id,members,title:'Area '+(project.areas.length+1),reveal:sceneId,
+  });
+  selection = {type:'area',id};
+  setTool('select');
+  persist();
+  render();
+  inspector.querySelector('[data-field="title"]')?.select();
+}
+
+function forgetAreaMember(area,id) {
+  const geometry = areaGeometry(area,new Map(project.nodes.map(node=>[node.id,node])),nodeBox);
+  area.members = area.members.filter(member=>member!==id);
+  if (!area.members.length) {
+    const { x,y,width,depth } = geometry;
+    Object.assign(area,{ x:Math.round(x),y:Math.round(y),
+      width:clamp(Math.round(width),AREA_MIN_SIZE,AREA_MAX_SIZE),
+      depth:clamp(Math.round(depth),AREA_MIN_SIZE,AREA_MAX_SIZE) });
+  }
 }
 
 function addEdge(id) {
@@ -424,7 +406,7 @@ function addEdge(id) {
     showToast('These components are already connected.');
     return;
   }
-  if (project.edges.length >= 200) { showToast('This project already has 200 connections.'); return; }
+  if (project.edges.length >= LIMITS.edges) { showToast('This project already has '+LIMITS.edges+' connections.'); return; }
   const edgeId = freshId();
   edit(() => {
     project.edges.push({
@@ -467,7 +449,7 @@ function removeScene(id) {
   const removed = project.scenes[index];
   stopSequence();
   edit(() => {
-    for (const object of [...project.nodes,...project.edges]) {
+    for (const object of [...project.nodes,...project.edges,...project.areas]) {
       if (object.reveal===id) object.reveal=replacement.id;
     }
     project.scenes.splice(index,1);
@@ -487,9 +469,13 @@ function removeItem() {
   stopSequence();
   edit(() => {
     if (selection.type === 'node') {
+      for (const area of project.areas.filter(area=>area.members.includes(item.id))) forgetAreaMember(area,item.id);
       project.nodes = project.nodes.filter(node => node.id !== item.id);
       project.edges = project.edges.filter(edge => edge.from !== item.id && edge.to !== item.id);
-    } else project.edges = project.edges.filter(edge => edge.id !== item.id);
+    } else {
+      const key = collections[selection.type];
+      project[key] = project[key].filter(entry=>entry.id!==item.id);
+    }
     selection = null;
     connectFrom = null;
   });
@@ -497,7 +483,7 @@ function removeItem() {
 
 function duplicateNode() {
   if (selection?.type !== 'node' || presenting) return;
-  if (project.nodes.length >= 100) { showToast('This project already has 100 components.'); return; }
+  if (project.nodes.length >= LIMITS.nodes) { showToast('This project already has '+LIMITS.nodes+' components.'); return; }
   const original = getSelected();
   edit(() => {
     const id = freshId();
@@ -507,11 +493,11 @@ function duplicateNode() {
 }
 
 function fitDiagram(useAll = true) {
-  const nodes = useAll ? visibleScene(project,sceneId).nodes : project.nodes;
-  if (!nodes.length) {
+  const scene = useAll ? sceneContents(project,sceneId) : project;
+  if (!scene.nodes.length && !scene.areas.length) {
     camera = { x:W/2,y:H/2,zoom:1 };
   } else {
-    const { x,y,width,height } = enclosingBox(nodes,70);
+    const { x,y,width,height } = diagramBox(project,useAll ? sceneId : undefined,70);
     const frame = diagram.getBoundingClientRect();
     const aspect = frame.width && frame.height ? frame.width/frame.height : W/H;
     const standardWidth = Math.max(W,H*aspect);
@@ -545,12 +531,14 @@ function zoomBy(factor,point) {
 
 diagram.addEventListener('pointerdown',event => {
   if (gesture || (event.button!==0 && event.button!==1)) return;
+  finishInlineLabel();
   const handle = event.target.closest('[data-resize-corner]');
-  const nodeElement = event.target.closest('[data-node]');
-  const edgeElement = event.target.closest('[data-edge]');
-  const label = event.target.closest('[data-canvas-field]');
-  const nodeId = nodeElement?.dataset.node ?? handle?.closest('[data-resize-node]')?.dataset.resizeNode;
+  const target = event.target.closest(itemSelector);
+  const nodeId = target?.dataset.node ?? handle?.closest('[data-resize-node]')?.dataset.resizeNode;
+  const edgeId = target?.dataset.edge;
+  const areaId = target?.dataset.area;
   const panning = tool==='pan' || event.button===1 || event.altKey;
+  const drawing = tool==='area' && !panning;
   if (presenting && !panning) return;
   if (!panning && tool==='connect') {
     if (nodeId) addEdge(nodeId);
@@ -558,28 +546,33 @@ diagram.addEventListener('pointerdown',event => {
     event.preventDefault();
     return;
   }
-  if (!panning && edgeElement && !nodeId) {
-    selectItem('edge',edgeElement.dataset.edge);
+  if (!panning && !drawing && edgeId) {
+    selectItem('edge',edgeId);
     return;
   }
   const node = nodeId && project.nodes.find(item=>item.id===nodeId);
-  if (!panning && !node) {
-    selection = null;
-    render(false,{reuse:true});
-    return;
-  }
-  if (!panning && label && event.pointerType==='mouse') {
-    selectItem('node',node.id,{reveal:false});
-    return;
+  const area = areaId && project.areas.find(item=>item.id===areaId);
+  if (!panning && !drawing) {
+    if (!node && !area) {
+      selection = null;
+      render(false,{reuse:true});
+      return;
+    }
+    selectItem(node ? 'node' : 'area',nodeId ?? areaId,{reveal:false});
+    if (event.target.closest('[data-canvas-field]') && event.pointerType==='mouse') return;
   }
   const scale = viewBox.width/diagram.getBoundingClientRect().width;
+  const mode = panning ? 'pan' : drawing ? 'area' : 'move';
+  const corner = !panning && !drawing && handle?.dataset.resizeCorner;
+  const members = new Set(area?.members ?? []);
+  const moving = mode!=='move' ? [] : node ? [node] : members.size ?
+    project.nodes.filter(item=>members.has(item.id)) : [area];
   gesture = {
-    id:event.pointerId, x:event.clientX, y:event.clientY, scale,
-    camera:{...camera}, node:panning ? null : node, before:snapshot(), moved:false,
-    corner:!panning && handle?.dataset.resizeCorner,
+    id:event.pointerId, x:event.clientX, y:event.clientY, scale, mode, corner,
+    start:toWorld(event), camera:{...camera}, before:snapshot(), moved:false,
+    moving:moving.map(item=>({ item,original:{...item} })),
   };
   stopSequence();
-  if (!panning) selectItem('node',node.id,{reveal:false});
   diagram.setPointerCapture(event.pointerId);
   event.preventDefault();
 });
@@ -588,42 +581,50 @@ diagram.addEventListener('pointermove',event => {
   if (!gesture || gesture.id!==event.pointerId) return;
   const dx = event.clientX-gesture.x;
   const dy = event.clientY-gesture.y;
-  if (!gesture.moved && Math.hypot(dx,dy) < 3) return;
+  if (!gesture.moved && Math.hypot(dx,dy)<3) return;
   gesture.moved = true;
-  diagram.classList.toggle('dragging',!gesture.corner);
-  const { node, scale, before, corner } = gesture;
-  if (node) {
-    const original = before.project.nodes.find(item=>item.id===node.id);
-    if (corner) {
-      Object.assign(node,resizeComponent(original,corner,dx*scale,dy*scale));
-      const input = inspector.querySelector('[data-field="size"]');
-      if (input) input.value = node.size;
-    } else {
-      node.x = Math.round(original.x+dx*scale);
-      node.y = Math.round(original.y+dy*scale);
-    }
-  } else {
+  const { scale,corner,moving,mode,start } = gesture;
+  if (mode==='area') {
+    const end = toWorld(event);
+    $('selection-overlay').innerHTML = `<rect class="area-marquee" x="${Math.min(start.x,end.x)}" y="${Math.min(start.y,end.y)}"
+      width="${Math.abs(end.x-start.x)}" height="${Math.abs(end.y-start.y)}"/>`;
+    return;
+  }
+  diagram.classList.toggle('dragging',!corner);
+  if (mode==='pan') {
     camera.x = gesture.camera.x-dx*scale;
     camera.y = gesture.camera.y-dy*scale;
+  }
+  for (const {item,original} of moving) {
+    if (corner) {
+      Object.assign(item,resizeComponent(original,corner,dx*scale,dy*scale));
+      const input = inspector.querySelector('[data-field="size"]');
+      if (input) input.value = item.size;
+    } else {
+      item.x = Math.round(original.x+dx*scale);
+      item.y = Math.round(original.y+dy*scale);
+    }
   }
   renderDiagram();
 });
 
-function finishGesture(event, cancelled) {
+function finishGesture(event,cancelled) {
   if (!gesture || gesture.id!==event.pointerId) return;
-  if (gesture.moved && gesture.node) {
-    if (cancelled) project = gesture.before.project;
-    else {
-      remember(gesture.before);
-      persist();
-    }
-    render();
-  } else if (cancelled) {
-    camera = gesture.camera;
-    renderDiagram();
-  }
+  const { mode,moved,before,start,camera:previousCamera } = gesture;
   gesture = null;
   diagram.classList.remove('dragging');
+  if (!moved) return;
+  if (mode==='area') {
+    $('selection-overlay').replaceChildren();
+    if (!cancelled) addArea(start,toWorld(event),before);
+  } else if (mode==='move') {
+    if (cancelled) ({ project,selection } = before);
+    else { remember(before); persist(); }
+    render();
+  } else if (cancelled) {
+    camera = previousCamera;
+    renderDiagram();
+  }
 }
 diagram.addEventListener('pointerup',event => finishGesture(event,false));
 diagram.addEventListener('pointercancel',event => finishGesture(event,true));
@@ -646,7 +647,7 @@ function openInlineLabel(type,id,target,field = 'title') {
   if (!item) return;
   const width = Math.min(Math.max(bounds.width+24,164),300,stage.width-24);
   inlineEdit = {item,field,type,id};
-  labelEditor.maxLength = field==='detail' ? 48 : type==='node' ? 32 : 38;
+  labelEditor.maxLength = field==='detail' ? 48 : type==='node' ? 32 : type==='area' ? 40 : 38;
   labelEditor.setAttribute('aria-label',field==='detail' ? 'Edit subtitle' : 'Edit label');
   labelEditor.value = item[field];
   labelEditor.style.width = width+'px';
@@ -680,28 +681,28 @@ labelEditor.addEventListener('keydown',event=>{
 diagram.addEventListener('dblclick',event=>{
   const label = event.target.closest('[data-canvas-field]');
   if (!label) return;
-  const node = label.closest('[data-node]');
-  const edge = label.closest('[data-edge]');
-  if (node) openInlineLabel('node',node.dataset.node,label,label.dataset.canvasField);
-  else if (edge) openInlineLabel('edge',edge.dataset.edge,label);
+  const item = label.closest(itemSelector);
+  if (item) {
+    const type = item.dataset.node ? 'node' : item.dataset.edge ? 'edge' : 'area';
+    openInlineLabel(type,item.dataset[type],label,label.dataset.canvasField);
+  }
 });
 
 diagram.addEventListener('keydown',event => {
-  const node = event.target.closest('[data-node]');
-  const edge = event.target.closest('[data-edge]');
-  if (presenting || !(node || edge)) return;
+  const item = event.target.closest(itemSelector);
+  if (presenting || !item) return;
+  const type = item.dataset.node ? 'node' : item.dataset.edge ? 'edge' : 'area';
+  const id = item.dataset[type];
   if (event.key==='F2' && tool==='select') {
     event.preventDefault();
-    const item = node ?? edge;
-    const anchor = item.querySelector('[data-canvas-field="title"]') ?? item;
-    openInlineLabel(node ? 'node' : 'edge',node?.dataset.node ?? edge.dataset.edge,anchor);
+    openInlineLabel(type,id,item.querySelector('[data-canvas-field="title"]') ?? item);
     return;
   }
   const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
-  if (node && tool==='select' && Object.hasOwn(arrows,event.key)) {
+  if (type==='node' && tool==='select' && Object.hasOwn(arrows,event.key)) {
     event.preventDefault();
     event.stopPropagation();
-    const component = project.nodes.find(item=>item.id===node.dataset.node);
+    const component = project.nodes.find(item=>item.id===id);
     const [dx,dy] = arrows[event.key];
     const step = event.shiftKey ? 10 : 1;
     stopSequence();
@@ -715,9 +716,8 @@ diagram.addEventListener('keydown',event => {
   if (!['Enter',' '].includes(event.key)) return;
   event.preventDefault();
   event.stopPropagation();
-  if (node && tool==='connect') addEdge(node.dataset.node);
-  else if (node) selectItem('node',node.dataset.node);
-  else selectItem('edge',edge.dataset.edge);
+  if (type==='node' && tool==='connect') addEdge(id);
+  else selectItem(type,id);
 });
 
 palette.addEventListener('click',event => {
@@ -750,7 +750,7 @@ $('layers').addEventListener('click',event => {
   if (!button) return;
   if (button.dataset.layer==='node' && tool==='connect') {
     const needed = project.nodes.find(node=>node.id===button.dataset.id).reveal;
-    if (!visibleScene(project,sceneId).byId.has(button.dataset.id)) {
+    if (!sceneContents(project,sceneId).byId.has(button.dataset.id)) {
       // Retain the source while moving to a scene containing the selected destination.
       const source = connectFrom;
       goToScene(needed);
@@ -773,7 +773,7 @@ sceneList.addEventListener('click',event => {
     goToScene(chosen.dataset.scene,{ inspect:true });
     sceneList.querySelector('[aria-current="step"]')?.focus({ preventScroll:true });
   } else if (event.target.closest('#add-scene') && !presenting) {
-    if (project.scenes.length >= 24) { showToast('This project already has 24 scenes.'); return; }
+    if (project.scenes.length >= LIMITS.scenes) { showToast('This project already has '+LIMITS.scenes+' scenes.'); return; }
     stopSequence();
     edit(() => {
       sceneId = freshId();
@@ -804,6 +804,23 @@ function updateText(target) {
 
 function commitProperty(target) {
   const field = target.dataset.field;
+  if (target.dataset.areaMember && selection?.type==='area') {
+    const area = getSelected();
+    const id = target.dataset.areaMember;
+    const list = target.closest('.area-members');
+    const scroll = list.scrollTop;
+    edit(()=>{
+      if (target.checked) {
+        if (!area.members.includes(id)) area.members.push(id);
+      } else forgetAreaMember(area,id);
+    });
+    const nextList = inspector.querySelector('.area-members');
+    if (nextList) {
+      nextList.scrollTop = scroll;
+      nextList.querySelector('[data-area-member="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (!field) return;
   if (field==='title' || field==='detail') {
     updateText(target);
@@ -813,9 +830,8 @@ function commitProperty(target) {
   const item = getSelected();
   if (!item) return;
   const value = target.value;
-  let next = value;
-  if (field==='size') next = clamp(Math.round(Number(value)) || item.size,MIN_SCALE,MAX_SCALE);
-  if (field==='duration') next = clamp(Math.round(Number(value)) || item.duration,1,60);
+  const next = target.type==='number' ?
+    clamp(value==='' ? item[field] : Math.round(Number(value)),Number(target.min),Number(target.max)) : value;
   target.value = next;
   if (next===item[field]) return;
   remember();
@@ -835,7 +851,7 @@ inspector.addEventListener('click',event => {
   const swatch = event.target.closest('[data-color]');
   const action = event.target.closest('[data-inspect-action]')?.dataset.inspectAction;
   const item = getSelected();
-  if (swatch && selection?.type==='node' && swatch.dataset.color!==item.color) {
+  if (swatch && ['node','area'].includes(selection?.type) && swatch.dataset.color!==item.color) {
     edit(() => { item.color = swatch.dataset.color; });
   }
   if (action==='connect' && selection?.type==='node') setTool('connect',item.id);
@@ -857,7 +873,7 @@ for (const fieldHost of [inspector,$('project-title')]) {
     if (target===textEdit) textEdit = null;
   });
   fieldHost.addEventListener('keydown',event => {
-    if (event.key==='Enter' && event.target.matches('input')) {
+    if (event.key==='Enter' && event.target.matches('input:not([type=checkbox])')) {
       event.preventDefault();
       if (fieldHost===inspector) commitProperty(event.target);
       else updateText(event.target);
@@ -945,6 +961,7 @@ document.addEventListener('keydown',event => {
   if (key==='v') setTool('select');
   if (key==='h') setTool('pan');
   if (key==='c') setTool('connect');
+  if (key==='a') setTool('area');
   if (key==='g') { grid = !grid; renderDiagram(); }
 });
 
@@ -979,7 +996,7 @@ function ask(title,text,confirmLabel,callback) {
 
 $('help').addEventListener('click',() => {
   const shortcuts = [
-    ['Select, pan, connect','V · H · C'],['Toggle grid','G'],['Play or pause','Space'],
+    ['Select, pan, connect, draw area','V · H · C · A'],['Toggle grid','G'],['Play or pause','Space'],
     ['Replay storyboard','R'],['Previous / next scene','← · →'],['Undo / redo','Ctrl/⌘ Z · Shift Z'],
     ['Duplicate component','Ctrl/⌘ D'],['Delete selection','Del'],['Exit tool or present mode','Esc'],
     ['Edit the focused label','F2'],['Nudge the focused component','Arrow keys'],
@@ -1000,7 +1017,7 @@ function loadIntoStudio(next) {
     connectFrom = null;
   });
   setTool('select');
-  if (next.nodes.length) fitDiagram(false);
+  if (next.nodes.length || next.areas.length) fitDiagram(false);
 }
 
 $('project-menu').addEventListener('click',event => {
@@ -1010,7 +1027,7 @@ $('project-menu').addEventListener('click',event => {
   if (action==='import') { $('import-file').click(); return; }
   if (action==='new') {
     ask('New diagram','This replaces the current diagram. You can bring it back with Undo during this session.','Create diagram',() => {
-      loadIntoStudio({ version:1,title:'Untitled diagram',scenes:[{id:freshId(),title:'First scene',duration:4}],nodes:[],edges:[] });
+      loadIntoStudio({ version:1,title:'Untitled diagram',scenes:[{id:freshId(),title:'First scene',duration:4}],nodes:[],edges:[],areas:[] });
       $('project-title').select();
     });
   }
@@ -1035,43 +1052,6 @@ $('import-file').addEventListener('change',async event => {
   }
 });
 
-function validateProject(data) {
-  if (!data || data.version!==1 || !Array.isArray(data.scenes) || !Array.isArray(data.nodes) ||
-      !Array.isArray(data.edges) || !data.scenes.length || data.scenes.length>24 || data.nodes.length>100 || data.edges.length>200) {
-    throw new Error('This file is not a supported Relay project.');
-  }
-  const ids = new Set();
-  const id = value => {
-    if (typeof value!=='string' || !value || value.length>80 || ids.has(value)) throw new Error('The project contains an invalid ID.');
-    ids.add(value);
-    return value;
-  };
-  const text = (value,max,defaultValue='') => (typeof value==='string' ? value.trim().slice(0,max) : '') || defaultValue;
-  const num = (value,min,max,defaultValue) => typeof value==='number' && Number.isFinite(value) ? clamp(Math.round(value),min,max) : defaultValue;
-  const scenes = data.scenes.map(item => ({ id:id(item?.id),title:text(item.title,32,'Scene'),duration:num(item.duration,1,60,4) }));
-  const sceneIds = new Set(scenes.map(item=>item.id));
-  const reveal = value => sceneIds.has(value) ? value : scenes[0].id;
-  const nodes = data.nodes.map(item => {
-    const type = Object.hasOwn(components,item?.type) ? item.type : 'server';
-    return {
-      id:id(item?.id), type, title:text(item.title,32,components[type].name), detail:text(item.detail,48),
-      color:Object.hasOwn(colors,item.color) ? item.color : components[type].color,
-      size:num(item.size,MIN_SCALE,MAX_SCALE,100),
-      x:num(item.x,-50_000,50_000,W/2), y:num(item.y,-50_000,50_000,H/2), reveal:reveal(item.reveal),
-    };
-  });
-  const nodeIds = new Set(nodes.map(node=>node.id));
-  const edges = data.edges.map(item => {
-    if (!nodeIds.has(item?.from) || !nodeIds.has(item?.to) || item.from===item.to) throw new Error('The project contains an invalid connection.');
-    return {
-      id:id(item.id), from:item.from, to:item.to, title:text(item.title,38),
-      kind:Object.hasOwn(flowColors,item.kind) ? item.kind : 'request', motion:item.motion==='off' ? 'off' : 'flow',
-      route:item.route==='straight' ? 'straight' : 'angled', reveal:reveal(item.reveal),
-    };
-  });
-  return { version:1,title:text(data.title,75,'Untitled diagram'),scenes,nodes,edges };
-}
-
 function saveDownload(blob,extension) {
   const name = project.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'relay-diagram';
   const url = URL.createObjectURL(blob);
@@ -1084,59 +1064,16 @@ function saveDownload(blob,extension) {
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
-function exportedSVG(id,box,animated) {
-  const data = animated ? project : { ...project, edges:project.edges.map(edge=>({ ...edge,motion:'off' })) };
-  const width = Math.max(360, Math.round(Math.min(2000,box.width)));
-  const height = Math.max(1, Math.round(width*box.height/box.width));
-  return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + esc(project.title) + '" width="' + width +
-    '" height="' + height + '" viewBox="' + [box.x,box.y,box.width,box.height].join(' ') + '">' +
-    drawDiagram(data,id,{ grid,box,allStages:animated }) + '</svg>';
-}
-
-function exportedHTML() {
-  const box = enclosingBox(project.nodes,70);
-  const scenes = esc(JSON.stringify(project.scenes.map(({title,duration})=>({title,duration}))));
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>' + esc(project.title) + '</title><style>' +
-    '*{box-sizing:border-box}body{margin:0;background:#faf7fb;color:#282039;font:15px system-ui,sans-serif}' +
-    'main{margin:auto;max-width:1300px;padding:clamp(12px,4vw,35px)}h1{margin:0 0 .65em;letter-spacing:-.03em}' +
-    '#frame{height:min(73vh,800px);display:grid;place-items:center;border:1px solid #e9dfee;border-radius:14px;overflow:hidden;background:#f8f4fb}' +
-    '#frame svg{width:100%;height:100%;display:block}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}' +
-    'button{cursor:pointer;font:inherit;border:1px solid #e0d6ef;border-radius:7px;background:white;color:#524269;padding:6px 10px}' +
-    'button[aria-current]{background:#6c4cd7;color:white}button:disabled{opacity:.5}#steps{display:flex;flex-wrap:wrap;gap:6px}' +
-    '</style><main><h1>' + esc(project.title) + '</h1><div id="frame" data-scenes="' + scenes + '">' +
-    exportedSVG(project.scenes[0].id,box,true) + '</div><nav aria-label="Playback">' +
-    '<button id="previous">Previous</button><button id="toggle">Play</button><button id="next">Next</button>' +
-    '<button id="restart">Replay</button><span id="steps"></span></nav></main>' +
-    '<script>' + applyScene.toString() + ';const stage=document.querySelector("#frame"),svg=stage.querySelector("svg"),' +
-    'scenes=JSON.parse(stage.dataset.scenes),prev=document.querySelector("#previous"),next=document.querySelector("#next"),toggle=document.querySelector("#toggle");' +
-    'let index=0,running=false,motion=!matchMedia("(prefers-reduced-motion: reduce)").matches,timer;' +
-    'const buttons=scenes.map((scene,i)=>{const b=document.createElement("button");b.textContent=scene.title;' +
-    'b.onclick=()=>move(i);document.querySelector("#steps").append(b);return b});' +
-    'function update(){clearTimeout(timer);toggle.textContent=running?"Pause":"Play";' +
-    'if(motion)svg.unpauseAnimations();else svg.pauseAnimations();' +
-    'if(running)timer=setTimeout(()=>{if(index<scenes.length-1){index++;render()}else{running=false;update()}},scenes[index].duration*1000)}' +
-    'function render(){applyScene(svg,index);buttons.forEach((b,i)=>i===index?b.setAttribute("aria-current","step"):b.removeAttribute("aria-current"));' +
-    'prev.disabled=index===0;next.disabled=index===scenes.length-1;update()}' +
-    'function move(i){if(i<0||i>=scenes.length)return;index=i;running=false;render()}' +
-    'function play(){motion=!running;running=!running;update()}' +
-    'prev.onclick=()=>move(index-1);next.onclick=()=>move(index+1);toggle.onclick=play;' +
-    'document.querySelector("#restart").onclick=()=>{index=0;running=true;motion=true;svg.setCurrentTime(0);render()};' +
-    'document.addEventListener("keydown",event=>{if(event.key==="ArrowRight")move(index+1);' +
-    'if(event.key==="ArrowLeft")move(index-1);if(event.key===" "&&!event.target.matches("button")){event.preventDefault();play()}});render();</script></html>';
-}
-
 async function exportProject(format) {
   if (format==='json') {
     saveDownload(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'json');
     return;
   }
   if (format==='html') {
-    saveDownload(new Blob([exportedHTML()],{type:'text/html;charset=utf-8'}),'html');
+    saveDownload(new Blob([exportedHTML(project,{ grid })],{type:'text/html;charset=utf-8'}),'html');
     return;
   }
-  const box = enclosingBox(visibleScene(project,sceneId).nodes);
-  const svg = new Blob([exportedSVG(sceneId,box,false)],{type:'image/svg+xml;charset=utf-8'});
+  const svg = new Blob([exportedSVG(project,sceneId,{ grid })],{type:'image/svg+xml;charset=utf-8'});
   if (format==='svg') { saveDownload(svg,'svg'); return; }
   const image = new Image();
   const source = URL.createObjectURL(svg);
@@ -1169,4 +1106,4 @@ $('export-menu').addEventListener('click',async event => {
 new ResizeObserver(()=>renderDiagram()).observe(diagram);
 render();
 if (diagramLoadFailed) showToast('This diagram could not be opened. Check the link and try again.');
-if (diagramId || project.nodes.some(node=>node.x<0 || node.x>W || node.y<0 || node.y>H)) fitDiagram(false);
+if (diagramId || (!project.nodes.length && project.areas.length) || project.nodes.some(node=>node.x<0 || node.x>W || node.y<0 || node.y>H)) fitDiagram(false);

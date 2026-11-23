@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authoring, readAssets } from '../scripts/bundle.mjs';
 import { createWorker } from '../worker/index.js';
-import { drawDiagram, visibleScene, paletteArt } from '../web/diagram.js';
+import { drawDiagram, paletteArt } from '../web/diagram.js';
+import { sceneContents, validateProject } from '../web/project.js';
 
 const sample = {
   title: 'Event delivery',
@@ -39,9 +40,9 @@ test('layout separates siblings and derives reveal steps from both endpoints',()
   assert.notEqual(api.y,other.y);
   assert.ok(job.x>queue.x && queue.x>api.x);
   assert.equal(project.edges[3].reveal,'s3');
-  assert.equal(visibleScene(project,'s1').edges.length,3);
-  assert.equal(visibleScene(project,'s2').edges.length,4);
-  assert.equal(visibleScene(project,'s3').edges.length,5);
+  assert.equal(sceneContents(project,'s1').edges.length,3);
+  assert.equal(sceneContents(project,'s2').edges.length,4);
+  assert.equal(sceneContents(project,'s3').edges.length,5);
   assert.match(drawDiagram(project,'s1',{editor:true,allStages:true}),/data-node="n-job" tabindex="-1"[^>]+data-reveal-step="2"/);
 });
 
@@ -121,4 +122,19 @@ test('infrastructure and agent components are advertised and render in authored 
       assert.doesNotMatch(palette,/undefined|NaN/);
     }
   }
+});
+
+
+test('MCP area schema compiles known member IDs and defaults to the first member reveal',()=>{
+  const input = {
+    ...sample,
+    areas:[{label:'Background tasks',members:['queue','job','job'],color:'mint'}],
+  };
+  const rule = authoring.tool.inputSchema.properties.areas;
+  assert.deepEqual(rule.items.required,['label','members']);
+  const [area] = validateProject(authoring.compile(input)).areas;
+  assert.equal(area.reveal,'s2');
+  assert.equal(area.color,'mint');
+  assert.deepEqual(area.members,['n-queue','n-job']);
+  assert.throws(()=>authoring.compile({...input,areas:[{label:'Bad',members:['missing']}]}),/every member must be a component ID/);
 });

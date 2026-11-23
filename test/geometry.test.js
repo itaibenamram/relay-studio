@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { projectIso, roundedTile } from '../web/geometry.js';
-import { MIN_SCALE, MAX_SCALE, exampleProject, nodeBox, resizeComponent } from '../web/diagram.js';
+import { nodeBox, resizeComponent } from '../web/diagram.js';
+import { MIN_SCALE, MAX_SCALE, exampleProject } from '../web/project.js';
 
 test('isometric faces share the extrusion and rounded rim',()=>{
   const [x,y]=projectIso(20,20,15);

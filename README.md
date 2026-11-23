@@ -10,11 +10,15 @@ Select a component and drag a corner to resize it proportionally. The opposite c
 
 The original SVG components share a 3D projection in `web/geometry.js`. It produces tangent curves for the top face, front rim, and outer silhouette. The renderer paints the wall and face first, then applies a single outside stroke. Surface fills separate planes and shadows stay close to the ground plane.
 
+## Group components in an area
+
+Select **Draw area** or press **A**, then drag around the components you want to group. Drag on empty space to create a standalone area. Use the Inspector to name the area, assign a color, edit its members, and choose when it appears in the storyboard. Member areas fit their components automatically and can be moved by dragging the dashed border. Removing an area leaves its components on the canvas.
+
 ## Create a diagram with an agent
 
-Connect the **Relay Studio** plugin and ask the agent to create a diagram. The `create_diagram` tool takes a small graph and returns one link to the editable result. The tool places components, assigns colors, routes connections, and animates traffic. When you want a walkthrough, give the tool scene titles and a 1-based `step` for each component or connection that appears later.
+Connect the **Relay Studio** plugin and ask the agent to create a diagram. The `create_diagram` tool takes a small graph and returns one link to the editable result. The tool places components, assigns colors, routes connections, and animates traffic. When you want a walkthrough, give the tool scene titles and a 1-based `step` for each component, connection, or area that appears later.
 
-Example tool arguments:
+An example tool request
 
 ```json
 {
@@ -27,6 +31,9 @@ Example tool arguments:
     { "id": "queue", "type": "queue", "step": 3 },
     { "id": "job", "type": "worker", "label": "Fulfillment", "step": 3 }
   ],
+  "areas": [
+    { "label": "Fulfillment pipeline", "members": ["queue", "job"], "color": "amber" }
+  ],
   "edges": [
     { "from": "web", "to": "api", "label": "POST /orders" },
     { "from": "api", "to": "db", "label": "Write order" },
@@ -36,7 +43,7 @@ Example tool arguments:
 }
 ```
 
-Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, `note`, `agent`, `cache`, `load-balancer`, `object-storage`, `api-gateway`, and `external-service`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement.
+Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, `note`, `agent`, `cache`, `load-balancer`, `object-storage`, `api-gateway`, and `external-service`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement. An area’s `members` are component IDs. Its reveal defaults to the earliest member’s scene.
 
 The private Site stores the generated project and gives the agent a short link. The editor keeps changes to that project in the current browser. Export project JSON to move those edits between devices.
 
@@ -46,10 +53,16 @@ Requires Node.js 20 or newer. There are no package installs.
 
 ```sh
 npm run dev
-npm test
-npm run build
+npm run check
 ```
 
 Open http://localhost:4173. The local preview stores generated projects in memory until the process stops. It exposes the same JSON-RPC endpoint at `POST /mcp` for testing. The hosted Worker uses the `BUCKET` R2 binding. The build packages the Worker at `dist/server/index.js`.
 
-Editor source is in `web/`, diagram compilation is in `worker/authoring.js`, and MCP transport and storage are in `worker/index.js`.
+## Source boundaries
+
+- `web/project.js` owns project limits, JSON normalization, and storyboard visibility. Version 1 files without areas normalize to an empty area list.
+- `web/catalog.js` defines the component and color catalog used by the editor and MCP. `web/geometry.js` and `web/areas.js` define the projection and area footprints.
+- `web/diagram.js` renders the shared canvas, and `web/export.js` packages it for downloads. `web/inspector.js` renders editor controls. `web/app.js` owns interaction state and undo.
+- `worker/authoring.js` compiles agent requests into project JSON. `worker/index.js` handles MCP transport and storage.
+
+Run `npm run check` before pushing. It runs the regression suite, builds the Worker, and checks the generated entry point.

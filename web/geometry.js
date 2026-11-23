@@ -5,6 +5,10 @@ export function projectIso(u,v,z = 0) {
   return [horizontal * (u-v), slope * (u+v) - z];
 }
 
+export function unprojectIso(x,y) {
+  return [(y/slope+x/horizontal)/2,(y/slope-x/horizontal)/2];
+}
+
 const coordinate = value => String(Number(value.toFixed(2)));
 const point = pair => pair.map(coordinate).join(' ');
 const radians = angle => angle*Math.PI/180;

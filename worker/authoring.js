@@ -1,5 +1,5 @@
 export function createAuthoring(catalog) {
-  const { types, colors, signals } = catalog;
+  const { types, colors, signals, limits, areaDefaults } = catalog;
   const schema = {
     type: 'object',
     additionalProperties: false,
@@ -7,12 +7,12 @@ export function createAuthoring(catalog) {
     properties: {
       title: { type:'string', maxLength:75 },
       scenes: {
-        type:'array', maxItems:24, minItems:1,
+        type:'array', maxItems:limits.scenes, minItems:1,
         description:'Scene titles in playback order. Omit for a single scene.',
         items:{ type:'string', minLength:1, maxLength:32 },
       },
       nodes: {
-        type:'array', minItems:1, maxItems:100,
+        type:'array', minItems:1, maxItems:limits.nodes,
         items:{
           type:'object', additionalProperties:false, required:['id','type'],
           properties:{
@@ -20,22 +20,39 @@ export function createAuthoring(catalog) {
             type:{type:'string', enum:Object.keys(types)},
             label:{type:'string', maxLength:32},
             subtitle:{type:'string', maxLength:48},
-            step:{type:'integer', minimum:1, maximum:24, description:'First visible scene, 1-indexed. Default: 1.'},
+            step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene, 1-indexed. Default: 1.'},
             color:{type:'string', enum:colors},
             x:{type:'number', minimum:-50000, maximum:50000, description:'Optional canvas x coordinate. Usually omit.'},
             y:{type:'number', minimum:-50000, maximum:50000, description:'Optional canvas y coordinate. Usually omit.'},
           },
         },
       },
+      areas:{
+        type:'array', maxItems:limits.areas,
+        description:'Optional labeled isometric areas that group components.',
+        items:{
+          type:'object', additionalProperties:false, required:['label','members'],
+          properties:{
+            label:{type:'string', minLength:1, maxLength:40},
+            members:{
+              type:'array', minItems:1, maxItems:limits.nodes,
+              description:'IDs of components inside the area.',
+              items:{type:'string', minLength:1, maxLength:32},
+            },
+            color:{type:'string', enum:colors},
+            step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene. Defaults to the first member’s reveal.'},
+          },
+        },
+      },
       edges:{
-        type:'array', maxItems:200,
+        type:'array', maxItems:limits.edges,
         items:{
           type:'object', additionalProperties:false, required:['from','to'],
           properties:{
             from:{type:'string', maxLength:32}, to:{type:'string', maxLength:32},
             label:{type:'string', maxLength:38},
             kind:{type:'string', enum:signals, description:'Defaults to request.'},
-            step:{type:'integer', minimum:1, maximum:24, description:'First visible scene. Defaults to when both endpoints are visible.'},
+            step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene. Defaults to when both endpoints are visible.'},
             still:{type:'boolean', description:'Set true for a connection without moving packets.'},
           },
         },
@@ -45,7 +62,7 @@ export function createAuthoring(catalog) {
 
   const tool = {
     name:'create_diagram',
-    description:'Create an editable animated isometric system diagram in Relay Studio. Pass a title, component IDs and types, and directed edges. For a guided explanation add scene titles and set each new component or connection’s 1-based step. Relay lays out the graph and animates it. Return the editor link directly to the user.',
+    description:'Create an editable animated isometric system diagram in Relay Studio. Pass a title, component IDs and types, directed edges, and optional labeled areas with member IDs. For a guided explanation add scene titles and set each new component or connection’s 1-based step. Relay lays out the graph and animates it. Return the editor link directly to the user.',
     inputSchema:schema,
     annotations:{ title:'Create animated diagram', readOnlyHint:false, destructiveHint:false, idempotentHint:true, openWorldHint:false },
   };
@@ -153,11 +170,23 @@ export function createAuthoring(catalog) {
       const step = Math.max(endpoints,stage(edge.step ?? endpoints,'Connection ' + (index+1)));
       return { ...edge, step, kind:edge.kind ?? 'request' };
     });
+    const areas = (input.areas ?? []).map((area,index)=>{
+      const label = 'Area '+(index+1);
+      const members = [...new Set(area.members)];
+      if (members.some(id=>!byId.has(id))) throw new TypeError(label+': every member must be a component ID');
+      const firstMemberStep = Math.min(...members.map(id=>byId.get(id).step));
+      return {
+        ...areaDefaults, id:'a'+(index+1), title:area.label.trim(),
+        members:members.map(id=>'n-'+id), color:area.color ?? areaDefaults.color,
+        x:0, y:0, reveal:'s'+stage(area.step ?? firstMemberStep,label),
+      };
+    });
     const positions = layout(input.nodes,edges);
     return {
       version:1,
       title:input.title.trim(),
       scenes,
+      ...(areas.length ? { areas } : {}),
       nodes:Array.from(byId.values(),node=>{
         const type = types[node.type];
         const location = positions.get(node.id);

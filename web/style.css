@@ -230,3 +230,17 @@ body:not(.presenting) #diagram:not(.connecting):not(.panning) [data-canvas-field
 .canvas-label-editor { position: absolute; z-index: 3; transform: translate(-50%, -50%); min-height: 35px; padding: 5px 9px; border: 1px solid #916ce7; border-radius: 7px; background: #fff; color: var(--ink); font: 600 .87rem ui-monospace, SFMono-Regular, Consolas, monospace; box-shadow: 0 3px 12px #47336329; text-align: center; }
 .canvas-label-editor:focus { outline: 2px solid #e4d8fc; outline-offset: 1px; }
 .field-hint { color: var(--muted); font-size: 11px; font-weight: normal; }
+
+#diagram .area-hit { cursor: grab; }
+#diagram.drawing-area, #diagram.drawing-area [data-node],
+#diagram.drawing-area [data-edge], #diagram.drawing-area .area-hit,
+body:not(.presenting) #diagram.drawing-area [data-canvas-field] { cursor: crosshair; }
+#diagram .diagram-area:focus-visible { outline: none; }
+#diagram .diagram-area:focus-visible .area-boundary { stroke-opacity: 1; stroke-width: 2.5; }
+body.presenting .area-hit { pointer-events: none; }
+.area-marquee { fill: #8960dc; fill-opacity: .13; stroke: #7653d0; stroke-width: 1.3; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.area-dimensions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.area-members { display: grid; max-height: 192px; overflow: auto; margin-bottom: 12px; }
+.area-member { display: flex; gap: 6px; align-items: center; padding: 5px 3px; font-size: 13px; }
+.area-member input { accent-color: var(--purple); flex: none; }
+.area-member span { min-width: 0; overflow-wrap: anywhere; }
