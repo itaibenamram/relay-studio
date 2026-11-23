@@ -35,6 +35,12 @@ export const icons = {
   queue: '<rect x="3" y="7" width="5" height="10" rx="1"/><rect x="10" y="7" width="4" height="10" rx="1"/><rect x="16" y="7" width="5" height="10" rx="1"/>',
   worker: '<path d="m13 2-8 12h6l-1 8 9-12h-6l1-8z"/>',
   users: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3M16 4a3 3 0 0 1 0 6m2 4a4 4 0 0 1 3 4v2"/>',
+  agent: '<rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 4v3m-9 5v3m18-3v3M9 13h.01m6 0h.01m-5 4h4"/><circle cx="12" cy="3" r="1"/>',
+  cache: '<rect x="3" y="6" width="18" height="10" rx="2"/><path d="M7 16v3m5-3v3m5-3v3M7 9h4v4H7zm6 0h4v4h-4z"/>',
+  'load-balancer': '<path d="M4 12h6m0-7v14m0-14h6m-6 7h6m-6 7h6"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="19" r="2"/>',
+  'object-storage': '<path d="m3 7 9-4 9 4v10l-9 4-9-4V7zm0 0 9 4 9-4m-9 4v10m-4-16 9 4"/>',
+  'api-gateway': '<path d="M4 20V5h16v15M7 10h10m-4-3 4 3-4 3M9 12l-3 3 3 3m-3-3h8"/>',
+  'external-service': '<path d="M7 18h10a4 4 0 0 0 .6-8 5.6 5.6 0 0 0-10.8 1A3.5 3.5 0 0 0 7 18z"/><path d="m11 14 4-4m-3 0h3v3"/>',
   note: '<path d="M5 4h14v12l-4 4H5zm10 16v-4h4M8 9h8m-8 4h5"/>',
 };
 
@@ -57,6 +63,12 @@ export const components = {
   database: { name: 'Database', color: 'mint', detail: 'Storage' },
   queue: { name: 'Queue', color: 'amber', detail: 'Message broker' },
   worker: { name: 'Worker', color: 'pink', detail: 'Background job' },
+  agent: { name: 'AI Agent', color: 'violet', detail: 'Tool orchestration' },
+  cache: { name: 'Cache', color: 'amber', detail: 'Fast reads' },
+  'load-balancer': { name: 'Load Balancer', color: 'blue', detail: 'Traffic distribution' },
+  'object-storage': { name: 'Object Storage', color: 'mint', detail: 'Files and blobs' },
+  'api-gateway': { name: 'API Gateway', color: 'pink', detail: 'API routing' },
+  'external-service': { name: 'External Service', color: 'gray', detail: 'Third-party API' },
   users: { name: 'Users', color: 'blue', detail: 'Audience' },
   note: { name: 'Note', color: 'gray', detail: '' },
 };
@@ -220,10 +232,94 @@ function server(c) {
     glyph('server', -13, -34, 26, c.ink, 'matrix(1 .43 -1 .43 12 -5)');
 }
 
-const drawings = { computer, server, database, queue, worker, users, note };
+function agent(c) {
+  const body = roundedTile({halfU:22,halfV:19,radius:7,topZ:41,depth:26,centerU:-4,centerV:-4});
+  const panel = roundedTile({halfU:14,halfV:12,radius:4,topZ:46,depth:5,centerU:-4,centerV:-4});
+  return block(c,16) + plate(body,c.top,c.wall,1.55,c.ink) + plate(panel,c.ink,c.right,1.25,c.ink) + `
+    <path d="M0-56v7m-7 0h14m-11 0v4m8-4v4" fill="none" stroke="#f8edff" stroke-width="1.5"/>
+    <ellipse cy="-53" rx="4" ry="2.5" fill="#fff" stroke="#f8edff" stroke-width="1"/>
+    <g transform="matrix(.9 -.405 0 1 3 -22)" fill="#faf3ff" stroke="${c.ink}" stroke-width=".8">
+      <rect width="6" height="5" rx="1"/><rect x="8" width="6" height="5" rx="1"/><rect x="16" width="6" height="5" rx="1"/>
+    </g>`;
+}
+
+function cache(c) {
+  const boards = [22,30,38].map(topZ=>{
+    const board = roundedTile({halfU:29,halfV:16,radius:3.5,topZ,depth:topZ===22 ? 7 : 8,centerU:-5,centerV:-5});
+    return plate(board,c.top,c.wall,1.35,c.ink);
+  }).join('');
+  const origin = projectIso(-25,-17,38);
+  return block(c,14) + boards + `
+    <g transform="matrix(.9 .405 -.9 .405 ${origin.join(' ')})" stroke="${c.ink}" stroke-width=".85">
+      <rect x="9" y="4" width="10" height="10" rx="1.5" fill="${c.right}"/>
+      <rect x="22" y="4" width="10" height="10" rx="1.5" fill="${c.right}"/>
+      <rect x="35" y="4" width="10" height="10" rx="1.5" fill="${c.right}"/>
+      <path d="M12 19v5m6-5v5m6-5v5m6-5v5m6-5v5m6-5v5" stroke="#a66b39" stroke-width="1.7"/>
+    </g>`;
+}
+
+function loadBalancer(c) {
+  const appliance = roundedTile({halfU:28,halfV:22,radius:5,topZ:31,depth:16,centerU:-3,centerV:-3});
+  const origin = projectIso(-3,-3,31);
+  return block(c,17) + plate(appliance,c.top,c.wall,1.6,c.ink) + `
+    <g transform="matrix(.9 .405 -.9 .405 ${origin.join(' ')})" fill="#fbfdff" stroke="${c.ink}" stroke-width="2.6">
+      <path d="M-18 0H0M0-13v26m0-26h16M0 0h16M0 13h16" fill="none"/>
+      <circle cx="-18" r="3.1" fill="${c.right}"/>
+      <circle cx="16" cy="-13" r="3.1"/><circle cx="16" r="3.1"/><circle cx="16" cy="13" r="3.1"/>
+    </g>
+    <circle cx="8" cy="-6.7" r="1.7" fill="#f3f9ff" stroke="none"/>`;
+}
+
+function objectStorage(c) {
+  const bin = roundedTile({halfU:23,halfV:19,radius:4,topZ:53,depth:38,centerU:-3,centerV:-3});
+  const lid = roundedTile({halfU:24.3,halfV:20.3,radius:4,topZ:58,depth:5,centerU:-3,centerV:-3});
+  const face = projectIso(-18,16,43);
+  const cap = projectIso(-3,-3,58);
+  return block(c,13) + plate(bin,c.top,c.wall,1.5,c.ink) + plate(lid,c.top,c.wall,1.4,c.ink) + `
+    <g transform="matrix(.9 .405 0 1 ${face.join(' ')})">
+      <rect width="26" height="14" rx="2" fill="#f7fffc" stroke="${c.ink}" stroke-width="1"/>
+      <path d="M6 5h14M6 9h10" stroke="${c.ink}" stroke-width=".95"/>
+    </g>
+    <g transform="matrix(.9 .405 -.9 .405 ${cap.join(' ')})" fill="none" stroke="${c.ink}" stroke-width="1.35">
+      <rect x="-9" y="-9" width="18" height="18" rx="2.6"/><path d="M-9-3H9M3-3v-6"/>
+    </g>`;
+}
+
+function apiGateway(c) {
+  const pillars = [-20,20].map(offset=>roundedTile({
+    centerU:offset-4,centerV:-offset-4,halfU:7,halfV:7,radius:2.5,topZ:61,depth:46,
+  }));
+  const rail = 'M-43-67h79q4 0 6 3l3 4v7q0 5-5 5h-82q-4 0-4-4v-11q0-4 3-4Z';
+  return block(c,16) + pillars.map(pillar=>plate(pillar,c.top,c.wall,1.5,c.ink)).join('') + `
+    <path d="${rail}" fill="${c.wall}" stroke="none"/>
+    <path d="M-43-67h79q4 0 5 4v6q0 4-4 4h-79q-4 0-4-4v-6q0-4 3-4Z" fill="${c.top}" stroke="none"/>
+    <path d="M-43-54h80q3 0 4-3" stroke="#fff" stroke-width="1" fill="none"/>
+    <path d="${rail}" fill="none" stroke="${c.ink}" stroke-width="1.45"/>
+    <path d="M-20-60h40m-2-2 2 2-2 2" stroke="${c.ink}" stroke-width="1.15" fill="none"/>
+    <path d="M-23-9h44m-6-5 6 5-6 5" fill="none" stroke="${c.ink}" stroke-width="1.8"/>`;
+}
+
+function externalService(c) {
+  const stand = roundedTile({halfU:14,halfV:10,radius:4,topZ:29,depth:14,centerU:0,centerV:0});
+  const cloud = 'M-30-19C-39-19-45-25-45-33c0-7 5-13 12-15 1-11 11-19 22-19 10 0 18 5 22 13 3-2 7-3 11-2 7 1 12 7 13 14 6 1 10 6 10 12 0 6-5 11-11 11Z';
+  return block(c,13) + plate(stand,c.top,c.wall,1.4,c.ink) + `
+    <path d="${cloud}" transform="translate(3.4 3.1)" fill="${c.wall}" stroke="${c.ink}" stroke-width="1.55"/>
+    <path d="${cloud}" fill="${c.top}" stroke="${c.ink}" stroke-width="1.55"/>
+    <path d="M-31-45c2-9 10-15 20-15" fill="none" stroke="#fff" stroke-width="1.8"/>
+    <rect x="-11" y="-50" width="23" height="20" rx="3.5" fill="#fdfbff" stroke="${c.ink}" stroke-width="1.2"/>
+    <path d="M-5-36 6-45m-6 0h6v5" fill="none" stroke="${c.ink}" stroke-width="1.65"/>`;
+}
+
+const drawings = {
+  computer, server, database, queue, worker, users, note, agent, cache,
+  'load-balancer': loadBalancer, 'object-storage': objectStorage,
+  'api-gateway': apiGateway, 'external-service': externalService,
+};
 const bounds = {
   computer: [-76,-90,76,35], server: [-74,-53,74,52], database: [-50,-70,50,47],
   queue: [-74,-45,74,37], worker: [-74,-72,74,45], users: [-74,-67,74,31], note: [-74,-65,74,27],
+  agent: [-72,-63,72,35], cache: [-72,-60,72,34], 'load-balancer': [-72,-57,72,36],
+  'object-storage': [-72,-75,72,33], 'api-gateway': [-72,-76,72,35], 'external-service': [-72,-68,72,33],
 };
 
 function drawing(type, color, prefix = 'relay') {

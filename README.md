@@ -36,7 +36,7 @@ Example tool arguments:
 }
 ```
 
-Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, and `note`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement.
+Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, `note`, `agent`, `cache`, `load-balancer`, `object-storage`, `api-gateway`, and `external-service`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement.
 
 The private Site stores the generated project and gives the agent a short link. The editor keeps changes to that project in the current browser. Export project JSON to move those edits between devices.
 

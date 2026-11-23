@@ -52,7 +52,7 @@ svg { display: block; }
 .side-title h2 { font-size: 14px; font-weight: 740; color: var(--ink); margin: 0; letter-spacing: -.13px; }
 .side-hint { margin: 6px 0 13px; color: var(--muted); font-size: 12px; }
 .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.component { background: #fcfbfe; border: 1px solid var(--border); border-radius: 9px; min-width: 0; padding: 4px 2px 8px; display: grid; justify-items: center; gap: 0; font-size: 12px; font-weight: 600; cursor: grab; }
+.component { background: #fcfbfe; border: 1px solid var(--border); border-radius: 9px; min-width: 0; padding: 4px 2px 8px; display: grid; justify-items: center; align-content: start; text-align: center; gap: 0; font-size: 12px; font-weight: 600; cursor: grab; }
 .component:hover, .component:focus-visible { border-color: #cdbef6; background: #f5f0fe; }
 .component svg { width: 51px; height: 43px; pointer-events: none; }
 .outline { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 17px; }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { authoring, readAssets } from '../scripts/bundle.mjs';
 import { createWorker } from '../worker/index.js';
-import { drawDiagram, visibleScene } from '../web/diagram.js';
+import { drawDiagram, visibleScene, paletteArt } from '../web/diagram.js';
 
 const sample = {
   title: 'Event delivery',
@@ -79,4 +79,46 @@ test('MCP discovery and creation return a stable link to the saved editor projec
   const error = await req('tools/call',{name:'create_diagram',arguments:{...sample,scenes:[]}});
   assert.equal(error.result.isError,true);
   assert.equal(objects.size,1);
+});
+
+test('infrastructure and agent components are advertised and render in authored diagrams',()=>{
+  const diagrams = [
+    {
+      title:'Asset request',
+      scenes:['Route request','Check cache','Fetch asset'],
+      nodes:[
+        {id:'web',type:'client'},
+        {id:'gate',type:'api-gateway'},
+        {id:'balance',type:'load-balancer'},
+        {id:'memory',type:'cache',step:2},
+        {id:'blob',type:'object-storage',step:3},
+      ],
+      edges:[{from:'web',to:'gate'},{from:'gate',to:'balance'},{from:'balance',to:'memory'},{from:'balance',to:'blob'}],
+    },
+    {
+      title:'Agent tool call',
+      scenes:['Send task','Call tool','Store result'],
+      nodes:[
+        {id:'web',type:'client'},
+        {id:'lead',type:'agent'},
+        {id:'tool',type:'external-service',step:2},
+        {id:'blob',type:'object-storage',step:3},
+      ],
+      edges:[{from:'web',to:'lead'},{from:'lead',to:'tool'},{from:'lead',to:'blob',kind:'event'}],
+    },
+  ];
+  const advertised = authoring.tool.inputSchema.properties.nodes.items.properties.type.enum;
+  for (const spec of diagrams) {
+    const project = authoring.compile(spec);
+    assert.deepEqual(project.nodes.slice(1).map(node=>node.type),spec.nodes.slice(1).map(node=>node.type));
+    const svg = drawDiagram(project,'s3');
+    assert.equal((svg.match(/class="node"/g) ?? []).length,spec.nodes.length);
+    assert.doesNotMatch(svg,/undefined|NaN/);
+    for (const node of project.nodes) {
+      const palette = paletteArt(node.type);
+      assert.ok(advertised.includes(node.type==='computer' ? 'client' : node.type));
+      assert.match(palette,/<path /);
+      assert.doesNotMatch(palette,/undefined|NaN/);
+    }
+  }
 });
