@@ -6,6 +6,7 @@ const assets = {
   '/': ['index.html','text/html'],
   '/style.css': ['style.css','text/css'],
   '/app.js': ['app.js','text/javascript'],
+  '/geometry.js': ['geometry.js','text/javascript'],
   '/diagram.js': ['diagram.js','text/javascript'],
   '/relay.svg': ['relay.svg','image/svg+xml'],
   '/favicon.ico': ['relay.svg','image/svg+xml'],

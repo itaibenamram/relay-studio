@@ -1,10 +1,11 @@
 import {
-  W, H, components, colors, flowColors, icon, esc, paletteArt, exampleProject,
-  drawDiagram, visibleScene, enclosingBox, nodeBox, applyScene,
+  W, H, MIN_SCALE, MAX_SCALE, components, colors, flowColors, icon, esc, paletteArt, exampleProject,
+  drawDiagram, visibleScene, enclosingBox, nodeBox, applyScene, selectionFrame, resizeComponent,
 } from './diagram.js';
 
 const $ = id => document.getElementById(id);
 const diagram = $('diagram');
+const labelEditor = $('canvas-label-editor');
 const sceneList = $('scenes');
 const inspector = $('inspector-content');
 const dialog = $('dialog');
@@ -35,6 +36,7 @@ let camera = { x: W/2, y: H/2, zoom: 1 };
 let viewBox = { x: 0, y: 0, width: W, height: H };
 let gesture = null;
 let textEdit = null;
+let inlineEdit = null;
 
 let loadedDraft = false;
 try {
@@ -123,6 +125,7 @@ function getSelected() {
 
 function goToScene(id, { inspect = false, animate = true } = {}) {
   if (!project.scenes.some(item => item.id === id)) return;
+  finishInlineLabel();
   sceneId = id;
   connectFrom = null;
   if (inspect && !presenting) selection = null;
@@ -178,6 +181,11 @@ function renderDiagram({reuse = false, animate = true} = {}) {
       Array.from(diagram.querySelectorAll('[' + target + ']:not(.scene-hidden)')).find(item=>item.getAttribute(target)===id)?.focus({ preventScroll:true });
     }
   }
+  const frameNode = !presenting && (tool==='select' && selection?.type==='node' ? getSelected() :
+    tool==='connect' && project.nodes.find(node=>node.id===connectFrom));
+  const overlay = $('selection-overlay');
+  const onScene = frameNode && visibleScene(project,sceneId).byId.has(frameNode.id);
+  overlay.innerHTML = onScene && width > 0 ? selectionFrame(frameNode,boxW/width) : '';
   diagram.setAttribute('aria-label', presenting ? 'Animated isometric diagram' : 'Editable isometric diagram');
   diagram.classList.toggle('connecting', tool==='connect' && !presenting);
   diagram.classList.toggle('panning', tool==='pan');
@@ -272,7 +280,8 @@ function renderInspector() {
       '<div class="field">Color<div class="swatches" aria-label="Component color">' +
       Object.entries(colors).map(([key,color]) => '<button class="swatch" style="--swatch:' + color.left + '" data-color="' +
         key + '" aria-label="' + color.label + '" title="' + color.label + '" aria-pressed="' + (item.color === key) + '"></button>').join('') + '</div></div>' +
-      choose('Scale','size',item.size,[60,75,90,100,115,130,150].map(value=>[value,value+'%'])) +
+      '<label>Scale (%)<input type="number" class="pane-input" data-field="size" min="' + MIN_SCALE + '" max="' +
+        MAX_SCALE + '" value="' + item.size + '"><span class="field-hint">Drag a corner to resize.</span></label>' +
       choose('Appears in','reveal',item.reveal,revealOptions) + '</div>' +
       actions([['connect','Connect','connect'],['duplicate','Duplicate','copy'],['delete','Delete','trash']]);
   } else if (selection?.type === 'edge') {
@@ -447,7 +456,7 @@ function selectItem(type,id,{ reveal = true } = {}) {
   }
   renderLayers();
   renderInspector();
-  renderDiagram();
+  renderDiagram({reuse:true});
 }
 
 function removeScene(id) {
@@ -535,32 +544,39 @@ function zoomBy(factor,point) {
 }
 
 diagram.addEventListener('pointerdown',event => {
-  if (event.button !== 0 && event.button !== 1) return;
+  if (gesture || (event.button!==0 && event.button!==1)) return;
+  const handle = event.target.closest('[data-resize-corner]');
   const nodeElement = event.target.closest('[data-node]');
   const edgeElement = event.target.closest('[data-edge]');
+  const label = event.target.closest('[data-canvas-field]');
+  const nodeId = nodeElement?.dataset.node ?? handle?.closest('[data-resize-node]')?.dataset.resizeNode;
   const panning = tool==='pan' || event.button===1 || event.altKey;
   if (presenting && !panning) return;
   if (!panning && tool==='connect') {
-    if (nodeElement) addEdge(nodeElement.dataset.node);
+    if (nodeId) addEdge(nodeId);
     else setTool('connect');
     event.preventDefault();
     return;
   }
-  if (!panning && edgeElement && !nodeElement) {
+  if (!panning && edgeElement && !nodeId) {
     selectItem('edge',edgeElement.dataset.edge);
-    event.preventDefault();
     return;
   }
-  const node = nodeElement && project.nodes.find(item=>item.id===nodeElement.dataset.node);
+  const node = nodeId && project.nodes.find(item=>item.id===nodeId);
   if (!panning && !node) {
     selection = null;
-    render();
+    render(false,{reuse:true});
+    return;
+  }
+  if (!panning && label && event.pointerType==='mouse') {
+    selectItem('node',node.id,{reveal:false});
     return;
   }
   const scale = viewBox.width/diagram.getBoundingClientRect().width;
   gesture = {
     id:event.pointerId, x:event.clientX, y:event.clientY, scale,
     camera:{...camera}, node:panning ? null : node, before:snapshot(), moved:false,
+    corner:!panning && handle?.dataset.resizeCorner,
   };
   stopSequence();
   if (!panning) selectItem('node',node.id,{reveal:false});
@@ -574,12 +590,18 @@ diagram.addEventListener('pointermove',event => {
   const dy = event.clientY-gesture.y;
   if (!gesture.moved && Math.hypot(dx,dy) < 3) return;
   gesture.moved = true;
-  diagram.classList.add('dragging');
-  const { node, scale, before } = gesture;
+  diagram.classList.toggle('dragging',!gesture.corner);
+  const { node, scale, before, corner } = gesture;
   if (node) {
     const original = before.project.nodes.find(item=>item.id===node.id);
-    node.x = Math.round(original.x+dx*scale);
-    node.y = Math.round(original.y+dy*scale);
+    if (corner) {
+      Object.assign(node,resizeComponent(original,corner,dx*scale,dy*scale));
+      const input = inspector.querySelector('[data-field="size"]');
+      if (input) input.value = node.size;
+    } else {
+      node.x = Math.round(original.x+dx*scale);
+      node.y = Math.round(original.y+dy*scale);
+    }
   } else {
     camera.x = gesture.camera.x-dx*scale;
     camera.y = gesture.camera.y-dy*scale;
@@ -605,6 +627,7 @@ function finishGesture(event, cancelled) {
 }
 diagram.addEventListener('pointerup',event => finishGesture(event,false));
 diagram.addEventListener('pointercancel',event => finishGesture(event,true));
+diagram.addEventListener('lostpointercapture',event => finishGesture(event,true));
 
 diagram.addEventListener('wheel',event => {
   if (event.ctrlKey || event.metaKey || tool==='pan') {
@@ -613,10 +636,83 @@ diagram.addEventListener('wheel',event => {
   }
 }, { passive:false });
 
+function openInlineLabel(type,id,target,field = 'title') {
+  if (presenting || tool!=='select') return;
+  finishInlineLabel();
+  const bounds = target.getBoundingClientRect();
+  const stage = $('stage').getBoundingClientRect();
+  selectItem(type,id,{reveal:false});
+  const item = getSelected();
+  if (!item) return;
+  const width = Math.min(Math.max(bounds.width+24,164),300,stage.width-24);
+  inlineEdit = {item,field,type,id};
+  labelEditor.maxLength = field==='detail' ? 48 : type==='node' ? 32 : 38;
+  labelEditor.setAttribute('aria-label',field==='detail' ? 'Edit subtitle' : 'Edit label');
+  labelEditor.value = item[field];
+  labelEditor.style.width = width+'px';
+  labelEditor.style.left = clamp(bounds.left-stage.left+bounds.width/2,width/2+10,stage.width-width/2-10)+'px';
+  labelEditor.style.top = clamp(bounds.top-stage.top+bounds.height/2,27,stage.height-27)+'px';
+  labelEditor.hidden = false;
+  labelEditor.focus();
+  labelEditor.select();
+}
+
+function finishInlineLabel({commit = true, focus = false} = {}) {
+  if (!inlineEdit) return;
+  const {item,field,type,id} = inlineEdit;
+  inlineEdit = null;
+  const value = labelEditor.value.trim();
+  labelEditor.hidden = true;
+  if (commit && value!==item[field] && (value || type==='edge' || field==='detail')) {
+    edit(() => { item[field] = value; });
+  }
+  if (focus) diagram.querySelector('[data-'+type+'="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+}
+
+labelEditor.addEventListener('blur',()=>finishInlineLabel());
+labelEditor.addEventListener('keydown',event=>{
+  if (event.key!=='Enter' && event.key!=='Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  finishInlineLabel({commit:event.key==='Enter',focus:true});
+});
+
+diagram.addEventListener('dblclick',event=>{
+  const label = event.target.closest('[data-canvas-field]');
+  if (!label) return;
+  const node = label.closest('[data-node]');
+  const edge = label.closest('[data-edge]');
+  if (node) openInlineLabel('node',node.dataset.node,label,label.dataset.canvasField);
+  else if (edge) openInlineLabel('edge',edge.dataset.edge,label);
+});
+
 diagram.addEventListener('keydown',event => {
   const node = event.target.closest('[data-node]');
   const edge = event.target.closest('[data-edge]');
-  if (presenting || !(node || edge) || !['Enter',' '].includes(event.key)) return;
+  if (presenting || !(node || edge)) return;
+  if (event.key==='F2' && tool==='select') {
+    event.preventDefault();
+    const item = node ?? edge;
+    const anchor = item.querySelector('[data-canvas-field="title"]') ?? item;
+    openInlineLabel(node ? 'node' : 'edge',node?.dataset.node ?? edge.dataset.edge,anchor);
+    return;
+  }
+  const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if (node && tool==='select' && Object.hasOwn(arrows,event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+    const component = project.nodes.find(item=>item.id===node.dataset.node);
+    const [dx,dy] = arrows[event.key];
+    const step = event.shiftKey ? 10 : 1;
+    stopSequence();
+    edit(()=>{
+      component.x += dx*step;
+      component.y += dy*step;
+      selection = {type:'node',id:component.id};
+    });
+    return;
+  }
+  if (!['Enter',' '].includes(event.key)) return;
   event.preventDefault();
   event.stopPropagation();
   if (node && tool==='connect') addEdge(node.dataset.node);
@@ -706,21 +802,21 @@ function updateText(target) {
   render(true);
 }
 
-inspector.addEventListener('change',event => {
-  const field = event.target.dataset.field;
+function commitProperty(target) {
+  const field = target.dataset.field;
   if (!field) return;
   if (field==='title' || field==='detail') {
-    updateText(event.target);
-    event.target.value = getSelected()[field];
+    updateText(target);
+    target.value = getSelected()[field];
     return;
   }
   const item = getSelected();
   if (!item) return;
-  const value = event.target.value;
+  const value = target.value;
   let next = value;
-  if (field==='size') next = Number(value);
+  if (field==='size') next = clamp(Math.round(Number(value)) || item.size,MIN_SCALE,MAX_SCALE);
   if (field==='duration') next = clamp(Math.round(Number(value)) || item.duration,1,60);
-  event.target.value = next;
+  target.value = next;
   if (next===item[field]) return;
   remember();
   item[field] = next;
@@ -731,7 +827,9 @@ inspector.addEventListener('change',event => {
   }
   persist();
   render(true);
-});
+}
+
+inspector.addEventListener('change',event=>commitProperty(event.target));
 
 inspector.addEventListener('click',event => {
   const swatch = event.target.closest('[data-color]');
@@ -761,7 +859,8 @@ for (const fieldHost of [inspector,$('project-title')]) {
   fieldHost.addEventListener('keydown',event => {
     if (event.key==='Enter' && event.target.matches('input')) {
       event.preventDefault();
-      updateText(event.target);
+      if (fieldHost===inspector) commitProperty(event.target);
+      else updateText(event.target);
       event.target.blur();
     }
   });
@@ -786,6 +885,7 @@ $('play').addEventListener('click',togglePlayback);
 $('present').addEventListener('click',togglePresentation);
 
 function togglePresentation() {
+  finishInlineLabel();
   stopSequence();
   presenting = !presenting;
   document.body.classList.toggle('presenting',presenting);
@@ -882,6 +982,7 @@ $('help').addEventListener('click',() => {
     ['Select, pan, connect','V · H · C'],['Toggle grid','G'],['Play or pause','Space'],
     ['Replay storyboard','R'],['Previous / next scene','← · →'],['Undo / redo','Ctrl/⌘ Z · Shift Z'],
     ['Duplicate component','Ctrl/⌘ D'],['Delete selection','Del'],['Exit tool or present mode','Esc'],
+    ['Edit the focused label','F2'],['Nudge the focused component','Arrow keys'],
   ];
   dialog.innerHTML = '<h2>Keyboard shortcuts</h2><dl class="shortcut-list">' +
     shortcuts.map(([label,keys])=>'<dt>'+label+'</dt><dd><kbd>'+keys+'</kbd></dd>').join('') +
@@ -955,7 +1056,7 @@ function validateProject(data) {
     return {
       id:id(item?.id), type, title:text(item.title,32,components[type].name), detail:text(item.detail,48),
       color:Object.hasOwn(colors,item.color) ? item.color : components[type].color,
-      size:[60,75,90,100,115,130,150].includes(item.size) ? item.size : 100,
+      size:num(item.size,MIN_SCALE,MAX_SCALE,100),
       x:num(item.x,-50_000,50_000,W/2), y:num(item.y,-50_000,50_000,H/2), reveal:reveal(item.reveal),
     };
   });

@@ -1,3 +1,5 @@
+import { projectIso, roundedTile } from './geometry.js';
+
 export const icons = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-1-8.9 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 18 18"/><path d="m9 16 2 2 4-4"/>',
@@ -91,10 +93,12 @@ export function exampleProject() {
 
 export const W = 1040;
 export const H = 600;
+export const MIN_SCALE = 40;
+export const MAX_SCALE = 250;
 
 function glow(cx, cy, rx, ry) {
-  return `<ellipse cx="${cx+3}" cy="${cy+3}" rx="${rx}" ry="${ry}" fill="#4d385f" opacity=".19" filter="url(#shadow)"/>
-    <ellipse cx="${cx}" cy="${cy}" rx="${rx*.83}" ry="${ry*.64}" fill="#4d385f" opacity=".12"/>`;
+  return `<ellipse cx="${cx+3}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#312638" opacity=".18" filter="url(#shadow)"/>
+    <ellipse cx="${cx}" cy="${cy-2}" rx="${rx*.79}" ry="${ry*.66}" fill="#312638" opacity=".11"/>`;
 }
 
 function tint(hex, mix, ratio) {
@@ -110,6 +114,7 @@ function surfaceDefs(color, prefix) {
     ['top',tint(c.top,'#ffffff',.65),c.top,'100%','100%'],
     ['left',tint(c.left,'#ffffff',.42),c.left,'20%','100%'],
     ['right',c.right,tint(c.right,'#3f2b56',.22),'100%','100%'],
+    ['wall',tint(c.left,'#ffffff',.34),tint(c.right,'#4d3c63',.13),'100%','48%'],
     ['cylinder',tint(c.left,'#ffffff',.40),c.right,'100%','0%'],
   ];
   return surfaces.map(([face,start,end,x,y]) => `<linearGradient id="${prefix}-${color}-${face}" x1="0%" y1="0%" x2="${x}" y2="${y}">
@@ -121,44 +126,54 @@ function glyph(name, x, y, size, color, extra = '') {
     ')" fill="none" stroke="' + color + '" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</g>';
 }
 
-function block(c, height = 42) {
-  const y = -18 + height;
-  return '<path d="M-65-21 -6-48Q0-51 6-48L65-21Q71-18 71-12V' + (y-4) +
-    'Q71 ' + y + ' 65 ' + (y+3) + 'L6 ' + (y+30) + 'Q0 ' + (y+33) + ' -6 ' + (y+30) +
-    'L-65 ' + (y+3) + 'Q-71 ' + y + ' -71 ' + (y-4) + 'V-12Q-71-18-65-21Z" fill="' + c.left + '"/>' +
-    '<path d="M0 13 71-17V' + (y-4) + 'Q71 ' + y + ' 65 ' + (y+3) + 'L6 ' + (y+30) +
-    'Q3 ' + (y+32) + ' 0 ' + (y+32) + 'Z" fill="' + c.right + '" stroke="none"/>' +
-    '<path d="M-65-21 -6-48Q0-51 6-48L65-21Q77-15 65-9L6 18Q0 21-6 18L-65-9Q-77-15-65-21Z" fill="' + c.top + '"/>' +
-    '<path d="M-64-9-6 18Q0 21 6 18L64-9" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.35"/>';
+function plate(geometry, top, wall, stroke = 1.8, outline = '#474052') {
+  return `<path d="${geometry.outline}" fill="${wall}" stroke="none"/>
+    <path d="${geometry.top}" fill="${top}" stroke="none"/>
+    <path d="${geometry.frontRim}" fill="none" stroke="#786f87" stroke-opacity=".35" stroke-width="1"/>
+    <path d="${geometry.frontRim}" transform="translate(0 -1)" fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="1"/>
+    <path d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"/>`;
+}
+
+function block(c, depth = 42) {
+  const geometry = roundedTile({halfU:42,halfV:42,radius:11,topZ:15,depth});
+  return plate(geometry,c.top,c.wall);
 }
 
 function computer(c) {
-  const keys = Array.from({length:4}, (_,row) =>
-    Array.from({length:10}, (_,col) =>
-      `<rect x="${8+col*5.7}" y="${6+row*4}" width="4.5" height="2.9" rx=".65"/>`
+  const platform = block(c,16);
+  const deck = roundedTile({halfU:24,halfV:32,radius:4,topZ:19,depth:4,centerU:4});
+  const screenOrigin = projectIso(-24,30,64);
+  const screenPlane = `matrix(.9 -.405 .0818 1.0368 ${screenOrigin.join(' ')})`;
+  const deckOrigin = projectIso(-20,32,19);
+  const deckPlane = `matrix(.9 -.405 .9 .405 ${deckOrigin.join(' ')})`;
+  const keyboard = Array.from({length:4},(_,row) =>
+    Array.from({length:10},(_,col) =>
+      `<rect x="${7.5+col*4.96}" y="${7.5+row*4.15}" width="3.95" height="2.95" rx=".66"/>`
     ).join('')
   ).join('');
-  return block(c, 14) + `
-    <path d="m-47-14 81-37 43 21-80 38Z" fill="#514c68" stroke="none" opacity=".14"/>
-    <path d="M-46-19v-42q0-4 4-6l71-33q4-2 7 2l3 4-1 43-77 36q-4 1-7-4Z" fill="#5e596d"/>
-    <path d="M-42-63 31-97q3-2 5 1" fill="none" stroke="#ddd6e5" stroke-width="1.2" opacity=".85"/>
-    <g transform="matrix(.98 -.46 .018 1 -41 -61)">
-      <rect width="79" height="45" rx="4" fill="#3c374a"/>
-      <rect x="4" y="5" width="71" height="34" rx="1.6" fill="#fbfaff" stroke="#867d98" stroke-width=".8"/>
-      <path d="M5 10h69v-3q0-1-1-1H6q-1 0-1 1Z" fill="#ece9f3" stroke="none"/>
-      <g stroke="none"><circle cx="8" cy="8" r="1" fill="#d78495"/><circle cx="11.5" cy="8" r="1" fill="#e3af74"/>
-      <circle cx="15" cy="8" r="1" fill="#78afa1"/><rect x="8" y="13" width="64" height="12" rx="1.3" fill="${c.left}"/>
-      <rect x="8" y="28" width="37" height="2.3" rx="1" fill="#bbb5cb"/><rect x="8" y="33" width="47" height="2.3" rx="1" fill="#d0cadc"/></g>
-      <path d="M37 42h6" stroke="#81778f" stroke-width=".9"/>
-    </g>
-    <g transform="matrix(.98 -.46 .96 .46 -42 -16)">
-      <rect y="6" width="80" height="42" rx="5" fill="#8b839c"/>
-      <rect width="80" height="42" rx="5" fill="#eeeaf3"/>
-      <rect x="3" y="3" width="74" height="35" rx="3" fill="#f8f5fa" stroke="#fff" stroke-width="1"/>
-      <rect x="5" y="4" width="62" height="20" rx="2" fill="#d6cfdf" stroke="#afa7bd" stroke-width=".8"/>
-      <g fill="#fffbff" stroke="#aea6bb" stroke-width=".43">${keys}</g>
-      <rect x="26" y="27" width="25" height="9" rx="1.8" fill="#ebe7f0" stroke="#b6acc4" stroke-width=".75"/>
-      <path d="M8 41h64" stroke="#fff" stroke-width=".9" opacity=".8"/>
+  return platform + `
+    <g stroke-linejoin="round">
+      <g transform="${screenPlane}">
+        <rect x="-3.3" y="-1.2" width="62" height="44" rx="3.1" fill="#5a5362" stroke="#332e3a" stroke-width="1.8"/>
+        <rect width="62" height="44" rx="3.1" fill="#3d3744" stroke="#332e3a" stroke-width="1.7"/>
+        <path d="M2.4 38V4.5q0-2 2-2H57" stroke="#8c8392" stroke-width=".8" fill="none"/>
+        <rect x="4" y="4.5" width="54" height="34" rx="1.5" fill="#fbf9fd" stroke="none"/>
+        <path d="M5 10h52V7q0-1-1-1H6q-1 0-1 1Z" fill="#ebe7f0" stroke="none"/>
+        <g stroke="none">
+          <circle cx="7.7" cy="8" r=".85" fill="#db8a9b"/><circle cx="10.5" cy="8" r=".85" fill="#e6b575"/>
+          <circle cx="13.3" cy="8" r=".85" fill="#83b2a7"/>
+          <rect x="7" y="12.5" width="48" height="12" rx="1" fill="${c.left}"/>
+          <rect x="7" y="28.2" width="28" height="1.9" rx=".95" fill="#bcb3c9"/>
+          <rect x="7" y="32.6" width="37" height="1.9" rx=".95" fill="#d1cada"/>
+        </g>
+        <path d="M27 41h8" stroke="#797080" stroke-width=".8"/>
+      </g>
+      ${plate(deck,'#f3eff5','#b6aabd',1.65,'#39333e')}
+      <g transform="${deckPlane}">
+        <rect x="5.7" y="5.6" width="53" height="20" rx="2.3" fill="#ded7e4" stroke="#c5baca" stroke-width=".63"/>
+        <g fill="#fcfafc" stroke="#bcb1c5" stroke-width=".35">${keyboard}</g>
+        <rect x="22.5" y="29" width="21" height="11" rx="1.95" fill="#efe9f0" stroke="#bcb0c2" stroke-width=".75"/>
+      </g>
     </g>`;
 }
 
@@ -172,18 +187,21 @@ function database(c) {
 }
 
 function queue(c) {
-  const boxes = [-34, 0, 34].map((x, i) =>
-    '<g transform="translate(' + x + ' ' + (i === 1 ? -47 : -44) + ') scale(.212 .43)">' + block(c, 38) + '</g>'
-  ).join('');
-  return block(c, 17) + boxes;
+  const items = [-16,0,16].map(offset=>{
+    const parcel = roundedTile({
+      centerU:offset-3,centerV:-offset-3,halfU:7.7,halfV:7.7,radius:1.65,topZ:32,depth:17,
+    });
+    return plate(parcel,c.top,c.wall,1.15,c.ink);
+  }).join('');
+  return block(c,17) + items;
 }
 
 function worker(c) {
-  return block(c, 31) +
-    '<path d="M-33-25V-54L0-69l33 15v29L0-10Z" fill="' + c.right + '"/>' +
-    '<path d="M-33-54 0-39l33-15L0-69Z" fill="' + c.top + '"/>' +
-    '<path d="M0-39v29l-33-15v-29Z" fill="' + c.left + '"/>' +
-    glyph('worker', 6, -44, 24, c.ink, 'skewY(-24)');
+  const housing = roundedTile({
+    halfU:17,halfV:17,radius:3.2,topZ:47,depth:32,centerU:-2,centerV:-2,
+  });
+  return block(c,31) + plate(housing,c.top,c.wall,1.45,c.ink) +
+    glyph('worker',5,-37,22,c.ink,'skewY(-24)');
 }
 
 function users(c) {
@@ -204,13 +222,13 @@ function server(c) {
 
 const drawings = { computer, server, database, queue, worker, users, note };
 const bounds = {
-  computer: [-74,-104,79,31], server: [-74,-53,74,52], database: [-50,-70,50,47],
-  queue: [-74,-73,74,36], worker: [-74,-72,74,45], users: [-74,-67,74,31], note: [-74,-65,74,27],
+  computer: [-76,-90,76,35], server: [-74,-53,74,52], database: [-50,-70,50,47],
+  queue: [-74,-45,74,37], worker: [-74,-72,74,45], users: [-74,-67,74,31], note: [-74,-65,74,27],
 };
 
 function drawing(type, color, prefix = 'relay') {
   const tones = { ink: colors[color].ink };
-  for (const face of ['top','left','right','cylinder']) tones[face] = `url(#${prefix}-${color}-${face})`;
+  for (const face of ['top','left','right','wall','cylinder']) tones[face] = `url(#${prefix}-${color}-${face})`;
   return '<g stroke="#4b4158" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">' +
     drawings[type](tones) + '</g>';
 }
@@ -237,23 +255,60 @@ export function nodeBox(node, withLabel = false) {
   };
 }
 
-function nodeMarkup(node, selected, editor, revealStep, activeStep) {
+export function resizeComponent(node,corner,dx,dy) {
+  const box = nodeBox(node);
+  const east = corner.endsWith('e');
+  const south = corner.startsWith('s');
+  const anchorX = east ? box.left : box.right;
+  const anchorY = south ? box.top : box.bottom;
+  const diagonalX = (east ? box.right : box.left)-anchorX;
+  const diagonalY = (south ? box.bottom : box.top)-anchorY;
+  const delta = (dx*diagonalX+dy*diagonalY)/(diagonalX*diagonalX+diagonalY*diagonalY);
+  const size = Math.max(MIN_SCALE,Math.min(MAX_SCALE,Math.round(node.size*(1+delta))));
+  const ratio = size/node.size;
+  return {
+    size,
+    x:Math.round(anchorX+(node.x-anchorX)*ratio),
+    y:Math.round(anchorY+(node.y-anchorY)*ratio),
+  };
+}
+
+export function selectionFrame(node,unitsPerPixel) {
+  const {left,top,right,bottom} = nodeBox(node);
+  const px = unitsPerPixel;
+  const margin = 7*px;
+  const x = left-margin;
+  const y = top-margin;
+  const width = right-left+2*margin;
+  const height = bottom-top+2*margin;
+  const corners = [['nw',x,y],['ne',x+width,y],['sw',x,y+height],['se',x+width,y+height]];
+  return `<g data-resize-node="${esc(node.id)}" aria-hidden="true">
+    <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${7*px}" fill="none" stroke="#a183e9"
+      stroke-width="${px}" stroke-dasharray="${4*px} ${4*px}" pointer-events="none"/>
+    ${corners.map(([corner,cx,cy])=>`<g data-resize-corner="${corner}" class="resize-handle resize-${corner}">
+      <circle cx="${cx}" cy="${cy}" r="${13*px}" fill="transparent"/>
+      <rect x="${cx-4*px}" y="${cy-4*px}" width="${8*px}" height="${8*px}" rx="${1.8*px}"
+        fill="#fff" stroke="#8660dc" stroke-width="${1.4*px}" pointer-events="none"/>
+    </g>`).join('')}
+  </g>`;
+}
+
+function nodeMarkup(node, editor, revealStep, activeStep) {
   const [x1,y1,x2,y2] = bounds[node.type];
   const labelY = y2 + 22;
   const width = labelWidth(node);
-  const focus = '<g class="selection-ornament"><rect x="' + (x1-9) + '" y="' + (y1-8) + '" width="' + (x2-x1+18) + '" height="' + (y2-y1+16) + '" rx="12" fill="#b394f014" stroke="#9b77ed" stroke-dasharray="4 4" stroke-width="1.4"/>' +
-    [[x1-8,y1-7],[x2+8,y1-7],[x1-8,y2+7],[x2+8,y2+7]].map(([x,y]) =>
-      '<rect x="' + (x-3.5) + '" y="' + (y-3.5) + '" width="7" height="7" rx="1.6" fill="#fff" stroke="#9a75e8" stroke-width="1.5"/>').join('') + '</g>';
   const hidden = revealStep > activeStep;
   const attrs = editor ? ' data-node="' + esc(node.id) + '" tabindex="' + (hidden ? -1 : 0) + '" role="button" aria-label="' + esc(node.title) + '"' : '';
-  return '<g class="node' + (hidden ? ' scene-hidden' : '') + (selected ? ' is-selected' : '') + '" transform="translate(' +
+  return '<g class="node' + (hidden ? ' scene-hidden' : '') + '" transform="translate(' +
     node.x + ' ' + node.y + ') scale(' + node.size / 100 + ')"' + attrs + revealAttrs(revealStep,hidden) + '>' +
-    '<g class="node-visual">' + glow(4,y2-5,(x2-x1)*.48,15) + focus +
+    '<g class="node-visual">' + glow(4,y2-12,(x2-x1)*.45,10) +
     '<rect class="node-hit" x="' + (x1-5) + '" y="' + (y1-5) + '" width="' + (x2-x1+10) + '" height="' +
     (labelY-y1+(node.detail ? 33 : 17)) + '" rx="8" fill="transparent"/>' + drawing(node.type,node.color) +
+    (editor ? '<g data-canvas-field="title">' : '<g>') +
     '<rect x="' + (-width/2) + '" y="' + (labelY-13) + '" width="' + width + '" height="25" rx="7" fill="#fffcff" stroke="#d7cce5" stroke-width="1.1"/>' +
-    '<text y="' + (labelY+4.5) + '" text-anchor="middle" fill="#30263e" font-size="14" font-weight="700">' + esc(node.title) + '</text>' +
-    (node.detail ? '<text y="' + (labelY+27) + '" text-anchor="middle" fill="#675874" font-size="12">' + esc(node.detail) + '</text>' : '') +
+    '<text y="' + (labelY+4.5) + '" text-anchor="middle" fill="#30263e" font-size="14" font-weight="700">' + esc(node.title) + '</text></g>' +
+    (node.detail ? '<text' + (editor ? ' data-canvas-field="detail"' : '') + ' y="' + (labelY+27) +
+      '" text-anchor="middle" fill="#675874" font-size="12">' + esc(node.detail) + '</text>' : '') +
     '</g></g>';
 }
 
@@ -315,7 +370,7 @@ function edgeMarkup(edge, from, to, selected, editor, phase, revealStep, activeS
     (edge.kind === 'event' ? ' stroke-dasharray="6 5"' : '') + '/>' +
     '<path class="edge-arrow" d="M-8-4 1 0-8 4Z" transform="translate(' + b.join(' ') + ') rotate(' + theta + ')" fill="' + line + '"/>' +
     packets +
-    (edge.title ? '<g transform="translate(' + label.join(' ') + ')"><rect x="' + (-(Array.from(edge.title).length*7.25+16)/2) +
+    (edge.title ? '<g' + (editor ? ' data-canvas-field="title"' : '') + ' transform="translate(' + label.join(' ') + ')"><rect x="' + (-(Array.from(edge.title).length*7.25+16)/2) +
       '" y="-10" width="' + (Array.from(edge.title).length*7.25+16) + '" height="20" rx="6" fill="#fdfaff" stroke="#e4d8ef"/>' +
       '<text text-anchor="middle" y="4" fill="#5a4b6b" font-size="11.5" font-weight="600">' + esc(edge.title) + '</text></g>' : '') +
     '</g>';
@@ -355,7 +410,7 @@ export function drawDiagram(project, sceneId, options = {}) {
     '.scene-hidden{opacity:0;pointer-events:none}.node.scene-hidden .node-visual{transform:translateY(13px)}' +
     '.instant-scene .node,.instant-scene .edge,.instant-scene .node-visual{transition:none}' +
     '@media(prefers-reduced-motion:reduce){.node,.edge,.node .node-visual{transition:none}}' +
-    '.node:not(.is-selected) .selection-ornament{display:none}.is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}' +
+    '.is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}' +
     '</style><defs>' + Object.keys(colors).map(color=>surfaceDefs(color,'relay')).join('') +
     '<filter id="shadow" x="-30%" y="-90%" width="160%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>' +
     '<pattern id="floor" x="0" y="0" width="47" height="24" patternUnits="userSpaceOnUse">' +
@@ -371,9 +426,8 @@ export function drawDiagram(project, sceneId, options = {}) {
       return edgeMarkup(edge,from,to,options.selection?.id===edge.id,options.editor,
         (i*.41)%1,Math.max(reveal(edge),reveal(from),reveal(to)),active);
     }).join('') +
-    nodes.slice().sort((a,b) => a.y-b.y).map(node => nodeMarkup(node,options.selection?.id===node.id ||
-      options.connectFrom===node.id,options.editor,reveal(node),active)).join('') +
-    '</g>';
+    nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,options.editor,reveal(node),active)).join('') +
+    '</g>' + (options.editor ? '<g id="selection-overlay"></g>' : '');
 }
 
 export function enclosingBox(nodes, padding = 45) {

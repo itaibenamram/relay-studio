@@ -4,6 +4,12 @@ Relay Studio is an editor for animated isometric system diagrams. Arrange compon
 
 [Open Relay Studio](https://relay-diagram-studio.itaybenamram.chatgpt.site/)
 
+## Edit on the canvas
+
+Select a component and drag a corner to resize it proportionally. The opposite corner stays anchored, and Undo applied once restores the whole drag. Double-click a component label, subtitle, or connection label to edit it. Press F2 to rename a focused item, and use the arrow keys to nudge a focused component.
+
+The original SVG components share a 3D projection in `web/geometry.js`. It produces tangent curves for the top face, front rim, and outer silhouette. The renderer paints the wall and face first, then applies a single outside stroke. Surface fills separate planes and shadows stay close to the ground plane.
+
 ## Create a diagram with an agent
 
 Connect the **Relay Studio** plugin and ask the agent to create a diagram. The `create_diagram` tool takes a small graph and returns one link to the editable result. The tool places components, assigns colors, routes connections, and animates traffic. When you want a walkthrough, give the tool scene titles and a 1-based `step` for each component or connection that appears later.
