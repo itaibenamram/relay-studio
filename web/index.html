@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Build, animate, and share isometric system diagrams.">
+  <meta name="theme-color" content="#faf9fc">
+  <title>Relay Studio — Isometric diagram editor</title>
+  <link rel="icon" href="./relay.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="./relay.svg" alt="" width="36" height="36"><span>Relay<span class="brand-secondary"> Studio</span></span></div>
+    <div class="project-menu-wrap">
+      <button id="project-menu-button" class="project-menu" aria-expanded="false"><span data-icon="folder"></span><span id="project-name-top"></span><span data-icon="chevron-down"></span></button>
+      <div id="project-menu" class="popover" hidden>
+        <button data-action="new" data-icon="file-plus">New diagram</button>
+        <button data-action="example" data-icon="layers">Load example</button>
+        <button data-action="import" data-icon="upload">Import project</button>
+      </div>
+    </div>
+    <span class="save-status"><span data-icon="cloud"></span><span id="save-status-text">Saved locally</span></span>
+    <div class="top-actions">
+      <button class="button secondary" id="present" data-icon="play">Present</button>
+      <div class="export-wrap">
+        <button class="button primary" id="export-button" aria-expanded="false"><span data-icon="download"></span>Export<span data-icon="chevron-down"></span></button>
+        <div id="export-menu" class="popover" hidden>
+          <button data-export="html" data-icon="play">Animated HTML</button>
+          <button data-export="svg" data-icon="image">SVG image</button>
+          <button data-export="png" data-icon="image">PNG image</button>
+          <button data-export="json" data-icon="file">Project JSON</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio">
+    <aside class="library" aria-label="Component library">
+      <div class="side-title"><span data-icon="library"></span><h2>Components</h2></div>
+      <p class="side-hint">Drag or click to add</p>
+      <div id="palette" class="palette"></div>
+      <div class="outline">
+        <div class="side-title"><span data-icon="layers"></span><h2>Layers</h2><span class="layer-count" id="layer-count"></span></div>
+        <div id="layers"></div>
+      </div>
+      <button class="help-button" id="help" data-icon="help">Keyboard shortcuts</button>
+    </aside>
+
+    <section class="workspace" aria-label="Diagram workspace">
+      <div class="workspace-header">
+        <div class="project-title">
+          <input id="project-title" aria-label="Diagram title" maxlength="75" spellcheck="false">
+          <p id="project-summary"></p>
+        </div>
+        <div class="history" aria-label="Edit history">
+          <button class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl/⌘ Z)" data-icon="undo"></button>
+          <button class="icon-button" id="redo" aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" data-icon="redo"></button>
+        </div>
+      </div>
+
+      <div id="stage" class="stage">
+        <svg id="diagram" xmlns="http://www.w3.org/2000/svg" aria-label="Editable isometric diagram" role="group"></svg>
+        <div class="tools" aria-label="Canvas tools">
+          <button class="icon-button" data-tool="select" data-icon="cursor" aria-label="Select" title="Select (V)" aria-pressed="true"></button>
+          <button class="icon-button" data-tool="pan" data-icon="hand" aria-label="Pan" title="Pan (H)" aria-pressed="false"></button>
+          <button class="icon-button" data-tool="connect" data-icon="connect" aria-label="Connect" title="Connect (C)" aria-pressed="false"></button>
+          <span class="tool-divider"></span>
+          <button class="icon-button" id="grid-toggle" data-icon="grid" aria-label="Toggle grid" title="Toggle grid (G)" aria-pressed="true"></button>
+        </div>
+        <div class="view-status" id="view-status" aria-live="polite"></div>
+        <div id="empty-canvas" class="empty-canvas" hidden></div>
+        <div class="canvas-footer">
+          <div id="legend" class="legend"><span><i></i>Request</span><span><i></i>Event</span></div>
+          <div class="zoom" aria-label="Zoom controls">
+            <button class="icon-button" data-zoom="out" data-icon="minus" aria-label="Zoom out"></button>
+            <button id="zoom-level" data-zoom="reset" title="Reset zoom" aria-label="Reset zoom">100%</button>
+            <button class="icon-button" data-zoom="in" data-icon="plus" aria-label="Zoom in"></button>
+            <span class="tool-divider"></span>
+            <button class="icon-button" data-zoom="fit" data-icon="fit" aria-label="Fit to diagram" title="Fit to diagram"></button>
+          </div>
+        </div>
+      </div>
+
+      <section class="storyboard" aria-label="Animation storyboard">
+        <div class="story-header">
+          <div class="side-title"><span data-icon="film"></span><h2>Storyboard</h2></div>
+          <div class="playback">
+            <button class="icon-button" id="replay" aria-label="Replay" title="Replay (R)" data-icon="replay"></button>
+            <button class="icon-button playback-toggle" id="play" aria-label="Pause" title="Play or pause (Space)" data-icon="pause"></button>
+          </div>
+        </div>
+        <div class="scene-list" id="scenes"></div>
+      </section>
+    </section>
+
+    <aside class="inspector" aria-label="Inspector">
+      <div class="side-title"><span data-icon="settings"></span><h2>Inspector</h2></div>
+      <div id="inspector-content"></div>
+    </aside>
+  </main>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <dialog id="dialog"></dialog>
+</body>
+</html>
