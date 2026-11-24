@@ -208,9 +208,9 @@ function renderDiagram({reuse = false, animate = true} = {}) {
     (connectFrom ? 'Select the destination' : 'Select the starting component') : tool === 'pan' ? 'Drag to pan' :
     tool === 'area' ? 'Drag around components to group them' : getScene().title;
   const { nodes,edges,areas } = scene;
-  $('legend').hidden = !edges.some(edge => edge.motion === 'flow');
+  $('legend').hidden = !edges.length;
   $('legend').innerHTML = Object.entries(flowColors).filter(([kind]) =>
-    edges.some(edge => edge.kind === kind && edge.motion === 'flow')).map(([kind,color]) =>
+    edges.some(edge => edge.kind === kind)).map(([kind,color]) =>
     '<span><i style="background:' + color + '"></i>' + kind[0].toUpperCase() + kind.slice(1) + '</span>').join('');
   $('empty-canvas').hidden = nodes.length>0 || areas.length>0 || tool==='area';
   if (!$('empty-canvas').hidden) {

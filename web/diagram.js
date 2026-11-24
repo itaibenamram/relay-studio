@@ -3,6 +3,7 @@ import { projectIso, roundedTile } from './geometry.js';
 import { colors, components, flowColors, icons, esc } from './catalog.js';
 import { W, H, MIN_SCALE, MAX_SCALE, sceneContents, sceneTiming } from './project.js';
 import { areaGeometry, areaMarkup } from './areas.js';
+import { routeConnections } from './connections.js';
 
 function glow(cx, cy, rx, ry) {
   return `<ellipse cx="${cx+3}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#312638" opacity=".18" filter="url(#shadow)"/>
@@ -304,68 +305,39 @@ function nodeMarkup(node, editor, revealStep, activeStep) {
     '</g></g>';
 }
 
-function pointOnNode(node, other, gap = 0) {
-  const [x1,y1,x2,y2] = bounds[node.type];
-  const scale = node.size / 100;
-  const center = { x: node.x, y: node.y + (y1+y2)*scale*.24 };
-  const dx = other.x - node.x;
-  const dy = other.y - node.y;
-  const angle = Math.atan2(dy, dx || .01);
-  return [
-    center.x + Math.cos(angle) * ((x2-x1)*scale*.48 + gap),
-    center.y + Math.sin(angle) * ((y2-y1)*scale*.45 + gap),
-  ];
-}
-
 function revealAttrs(step,hidden) {
   return ' data-reveal-step="' + step + '"' + (hidden ? ' aria-hidden="true"' : '');
 }
 
-function edgeMarkup(edge, from, to, selected, editor, phase, revealStep, activeStep) {
-  const a = pointOnNode(from,to,3);
-  const b = pointOnNode(to,from,8);
-  const dx = b[0]-a[0], dy = b[1]-a[1];
-  const mid = [(a[0]+b[0])/2,(a[1]+b[1])/2];
-  let track = 'M' + a.join(' ') + 'L' + b.join(' ');
-  let label = [mid[0],mid[1]-13];
-  let last = a;
-  if (edge.route === 'angled' && Math.abs(dx) > Math.abs(dy)*1.55 && Math.abs(dx)>46) {
-    const sign = Math.sign(dx);
-    const elbow = [mid[0] + dy * sign * .80, a[1] + Math.abs(dx)*.21 + dy/2];
-    const bendLeft = [elbow[0]-sign*10, elbow[1]-5];
-    const bendRight = [elbow[0]+sign*10, elbow[1]-5];
-    track = 'M' + a.join(' ') + 'L' + bendLeft.join(' ') + 'Q' + elbow.join(' ') + ' ' + bendRight.join(' ') + 'L' + b.join(' ');
-    label = [elbow[0],elbow[1]+18];
-    last = bendRight;
-  }
-  const theta = Math.atan2(b[1]-last[1], b[0]-last[0])*180/Math.PI;
-  const line = '#7d6b90';
-  const color = flowColors[edge.kind];
+const edgeInk = {request:'#6e53a9',response:'#307664',event:'#9a5936'};
+
+function edgeMarkup(edge, route, from, to, selected, editor, phase, revealStep, activeStep) {
+  const {path,end,angle,distance,label} = route;
+  const ink = edgeInk[edge.kind];
   const hidden = revealStep > activeStep;
   const attrs = editor ? ' data-edge="' + esc(edge.id) + '" tabindex="' + (hidden ? -1 : 0) + '" role="button" aria-label="' +
     esc(edge.title || from.title + ' to ' + to.title) + '"' : '';
-  const distance = Math.hypot(last[0]-a[0],last[1]-a[1]) + Math.hypot(b[0]-last[0],b[1]-last[1]);
-  const duration = Math.max(1.65,Math.min(7,distance/65)).toFixed(2);
-  const count = distance>180 ? 3 : 2;
-  const packets = edge.motion === 'flow' ? Array.from({ length:count },(_,index) => {
-    const begin = ((index/count + phase/4 - 1) * duration).toFixed(2);
-    return `<circle r="${index===0 ? 5.8 : 4.65}" fill="${color}" stroke="#fff" stroke-width="1.25" opacity="0" pointer-events="none">
-      <animateMotion dur="${duration}s" begin="${begin}s" repeatCount="indefinite" path="${track}"/>
+  const duration = Math.max(1.8,Math.min(7,distance/60)).toFixed(2);
+  const count = distance>185 ? 2 : 1;
+  const packets = edge.motion === 'flow' ? Array.from({length:count},(_,index) => {
+    const begin = ((index/count + phase/3 - 1) * duration).toFixed(2);
+    return `<circle r="4.8" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.4" opacity="0" pointer-events="none">
+      <animateMotion dur="${duration}s" begin="${begin}s" repeatCount="indefinite" path="${path}"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.11;.84;1" dur="${duration}s" begin="${begin}s" repeatCount="indefinite"/>
     </circle>`;
   }).join('') : '';
+  const caption = label ? `<g${editor ? ' data-canvas-field="title"' : ''} transform="translate(${label.center})">
+    <rect x="${-label.width/2}" y="${-label.height/2}" width="${label.width}" height="${label.height}" rx="6"
+      fill="#fffcff" stroke="${ink}" stroke-opacity=".25"/>
+    <text text-anchor="middle" y="4.25" fill="#3d304c" font-size="12.5" font-weight="600">${esc(edge.title)}</text></g>` : '';
   return '<g class="edge' + (hidden ? ' scene-hidden' : '') + (selected ? ' is-selected' : '') + '"' +
     attrs + revealAttrs(revealStep,hidden) + '>' +
-    '<path d="' + track + '" fill="none" stroke="transparent" stroke-width="17"/>' +
-    '<path class="edge-line" d="' + track + '" fill="none" stroke="' + line +
-    '" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"' +
-    (edge.kind === 'event' ? ' stroke-dasharray="6 5"' : '') + '/>' +
-    '<path class="edge-arrow" d="M-8-4 1 0-8 4Z" transform="translate(' + b.join(' ') + ') rotate(' + theta + ')" fill="' + line + '"/>' +
-    packets +
-    (edge.title ? '<g' + (editor ? ' data-canvas-field="title"' : '') + ' transform="translate(' + label.join(' ') + ')"><rect x="' + (-(Array.from(edge.title).length*7.25+16)/2) +
-      '" y="-10" width="' + (Array.from(edge.title).length*7.25+16) + '" height="20" rx="6" fill="#fdfaff" stroke="#e4d8ef"/>' +
-      '<text text-anchor="middle" y="4" fill="#5a4b6b" font-size="11.5" font-weight="600">' + esc(edge.title) + '</text></g>' : '') +
-    '</g>';
+    `<path d="${path}" fill="none" stroke="transparent" stroke-width="15"/>
+    <path d="${path}" fill="none" stroke="#fffcff" stroke-opacity=".88" stroke-width="5" stroke-linecap="round" pointer-events="none"/>
+    <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.25" stroke-linecap="round"
+      ${edge.kind === 'event' ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>
+    <path class="edge-arrow" d="M-9-4.5 1 0-9 4.5Z" transform="translate(${end}) rotate(${angle})" fill="${ink}" pointer-events="none"/>` +
+    packets + caption + '</g>';
 }
 
 export function applyScene(svg,step,animate = true) {
@@ -385,6 +357,7 @@ export function drawDiagram(project, sceneId, options = {}) {
   const { nodes, edges, areas, byId } = options.allStages ?
     { nodes:project.nodes, edges:project.edges, areas:project.areas ?? [], byId:allNodes } :
     sceneContents(project,sceneId);
+  const routes = routeConnections(project.edges,allNodes,nodeBox);
   const areaShapes = areas.map(area=>({area, geometry:areaGeometry(area,allNodes,nodeBox)}));
   areaShapes.sort((a,b)=>b.geometry.width*b.geometry.depth-a.geometry.width*a.geometry.depth);
   const { x,y,width,height } = options.box ?? { x:0,y:0,width:W,height:H };
@@ -409,7 +382,7 @@ export function drawDiagram(project, sceneId, options = {}) {
     edges.map((edge,i) => {
       const from = byId.get(edge.from);
       const to = byId.get(edge.to);
-      return edgeMarkup(edge,from,to,options.selection?.id===edge.id,options.editor,
+      return edgeMarkup(edge,routes.get(edge.id),from,to,options.selection?.id===edge.id,options.editor,
         (i*.41)%1,Math.max(reveal(edge),reveal(from),reveal(to)),active);
     }).join('') +
     nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,options.editor,reveal(node),active)).join('') +
@@ -418,9 +391,11 @@ export function drawDiagram(project, sceneId, options = {}) {
 
 export function diagramBox(project,sceneId,padding = 45) {
   const allNodes = new Map(project.nodes.map(node=>[node.id,node]));
-  const { nodes,areas } = sceneId===undefined ? project : sceneContents(project,sceneId);
+  const { nodes,edges,areas } = sceneId===undefined ? project : sceneContents(project,sceneId);
+  const routes = routeConnections(project.edges,allNodes,nodeBox);
   const sizes = [
     ...nodes.map(node=>nodeBox(node,true)),
+    ...edges.map(edge=>routes.get(edge.id).bounds),
     ...(areas ?? []).map(area=>areaGeometry(area,allNodes,nodeBox).bounds),
   ];
   if (!sizes.length) return { x:0,y:0,width:W,height:H };

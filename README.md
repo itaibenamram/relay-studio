@@ -68,6 +68,7 @@ Open http://localhost:4173. The local preview stores generated projects in memor
 
 - `web/project.js` owns project limits, JSON normalization, and storyboard visibility. Version 1 files without areas normalize to an empty area list.
 - `web/catalog.js` defines the component and color catalog used by the editor and MCP. `web/geometry.js` and `web/areas.js` define the projection and area footprints.
+- `web/connections.js` assigns connection lanes and places labels for the whole storyboard. The canvas and exports use the same routes.
 - `web/diagram.js` renders the shared canvas, and `web/export.js` packages it for downloads. `web/inspector.js` renders editor controls. `web/app.js` owns interaction state and undo.
 - `web/source.js` owns the versioned source format, validation, layout, and round-trip serialization. The editor and the Worker use the same compiler.
 - `worker/authoring.js` adapts the source contract to the MCP tool. `worker/index.js` handles MCP transport and storage.
