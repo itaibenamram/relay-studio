@@ -14,6 +14,12 @@ The original SVG components share a 3D projection in `web/geometry.js`. It produ
 
 Select **Draw area** or press **A**, then drag around the components you want to group. Drag on empty space to create a standalone area. Use the Inspector to name the area, assign a color, edit its members, and choose when it appears in the storyboard. Member areas fit their components automatically and can be moved by dragging the dashed border. Removing an area leaves its components on the canvas.
 
+## Keep diagrams as source files
+
+In the editor, choose **Export → Relay source (.relay.json)**. Commit the file beside the code, then reopen it from the project menu using **Import JSON**. The same import also accepts full Project JSON snapshots and unversioned MCP arguments.
+
+A Relay source file is the MCP input format with `"format": "relay/v1"`. It records manual layout, styling, groups, and scene timing when they differ from compiler defaults. Omitted coordinates use deterministic layout. An agent can send the file directly to `create_diagram` to publish another editable diagram.
+
 ## Create a diagram with an agent
 
 Connect the **Relay Studio** plugin and ask the agent to create a diagram. The `create_diagram` tool takes a small graph and returns one link to the editable result. The tool places components, assigns colors, routes connections, and animates traffic. When you want a walkthrough, give the tool scene titles and a 1-based `step` for each component, connection, or area that appears later.
@@ -63,6 +69,7 @@ Open http://localhost:4173. The local preview stores generated projects in memor
 - `web/project.js` owns project limits, JSON normalization, and storyboard visibility. Version 1 files without areas normalize to an empty area list.
 - `web/catalog.js` defines the component and color catalog used by the editor and MCP. `web/geometry.js` and `web/areas.js` define the projection and area footprints.
 - `web/diagram.js` renders the shared canvas, and `web/export.js` packages it for downloads. `web/inspector.js` renders editor controls. `web/app.js` owns interaction state and undo.
-- `worker/authoring.js` compiles agent requests into project JSON. `worker/index.js` handles MCP transport and storage.
+- `web/source.js` owns the versioned source format, validation, layout, and round-trip serialization. The editor and the Worker use the same compiler.
+- `worker/authoring.js` adapts the source contract to the MCP tool. `worker/index.js` handles MCP transport and storage.
 
 Run `npm run check` before pushing. It runs the regression suite, builds the Worker, and checks the generated entry point.

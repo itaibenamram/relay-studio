@@ -8,6 +8,7 @@ import {
 } from './project.js';
 import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
 import { exportedHTML, exportedSVG } from './export.js';
+import { readDiagramFile, writeDiagramSource } from './source.js';
 import { inspectorMarkup } from './inspector.js';
 
 const $ = id => document.getElementById(id);
@@ -1042,13 +1043,13 @@ $('import-file').addEventListener('change',async event => {
   if (!file || presenting) return;
   try {
     if (file.size>2_000_000) throw new Error('Project file exceeds 2 MB.');
-    const next = validateProject(JSON.parse(await file.text()));
+    const next = readDiagramFile(await file.text());
     ask('Import diagram?','This replaces the current diagram. You can bring it back with Undo during this session.','Import diagram',() => {
       loadIntoStudio(next);
       showToast('Project imported');
     });
   } catch (error) {
-    showToast(error instanceof SyntaxError ? 'That file is not valid project JSON.' : error.message);
+    showToast(error instanceof SyntaxError ? 'That file is not valid JSON.' : error.message);
   }
 });
 
@@ -1065,6 +1066,10 @@ function saveDownload(blob,extension) {
 }
 
 async function exportProject(format) {
+  if (format==='relay') {
+    saveDownload(new Blob([writeDiagramSource(project)],{type:'application/json'}),'relay.json');
+    return;
+  }
   if (format==='json') {
     saveDownload(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'json');
     return;
@@ -1097,7 +1102,7 @@ $('export-menu').addEventListener('click',async event => {
   closeMenus();
   try {
     await exportProject(format);
-    showToast(format.toUpperCase() + ' downloaded');
+    showToast((format==='relay' ? 'Relay source' : format.toUpperCase()) + ' downloaded');
   } catch {
     showToast('Export failed. Please try again.');
   }
