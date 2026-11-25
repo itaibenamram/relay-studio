@@ -87,7 +87,7 @@ test('visible links flow together until focus or a quiet override makes them idl
   assert.deepEqual(flows(2),[0,0,null,null]);
 });
 
-test('focus animates the existing component outlines and preserves them in static export',()=>{
+test('focus pulses a geometry-derived halo without animating the component outline',()=>{
   const project = readDiagramFile(JSON.stringify({
     title:'Focus shapes',
     nodes:[
@@ -96,13 +96,13 @@ test('focus animates the existing component outlines and preserves them in stati
     ],
   }));
   const canvas = drawDiagram(project,'s1',{allStages:true});
-  assert.match(canvas,/@keyframes relay-outline-pulse/);
-  assert.match(canvas,/<path class="component-outline"/);
-  assert.match(canvas,/<ellipse class="component-outline" cy="-45"/);
-  assert.doesNotMatch(canvas,/class="node-focus/);
+  assert.match(canvas,/<g class="component-art">/);
+  assert.match(canvas,/<feMorphology in="SourceAlpha" operator="dilate" radius="0"/);
+  assert.match(canvas,/<feComposite in="expanded" in2="SourceAlpha" operator="out"/);
+  assert.match(canvas,/<feMergeNode in="halo"\/><feMergeNode in="SourceGraphic"\/>/);
   const staticSVG = exportedSVG(project,'s1');
   assert.match(staticSVG,/class="node scene-focused"/);
-  assert.doesNotMatch(staticSVG,/data-emphasis=/);
+  assert.doesNotMatch(staticSVG,/id="relay-silhouette-pulse"/);
   assert.match(exportedHTML(project),/setPlaybackMotion\(svg,motion\)/);
 });
 

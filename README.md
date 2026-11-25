@@ -12,7 +12,7 @@ The original SVG components share a 3D projection in `web/geometry.js`. It produ
 
 ## Direct the storyboard
 
-Select a scene to edit component activity together. **Highlighted** adds a pulse to the existing outline. **Active** keeps the component at full strength with no pulse. **Inactive** dims the component and stops traffic on its links. **Automatic** follows the scene. You can set a connector to **Inactive** independently, leaving its endpoints in their current states. Use **This scene** on a component or connector to edit its label, subtitle, message, or packet delay.
+Select a scene to edit component activity together. **Highlighted** pulses a halo from the component’s silhouette. **Active** keeps the component at full strength with no pulse. **Inactive** dims the component and stops traffic on its links. **Automatic** follows the scene. You can set a connector to **Inactive** independently, leaving its endpoints in their current states. Use **This scene** on a component or connector to edit its label, subtitle, message, or packet delay.
 
 Scenes use 1-based steps in Relay source and MCP. A node frame can use `{"step":2,"subtitle":"Order saved","state":"active"}`, with `highlighted` and `inactive` also supported. A connector frame can use `{"step":2,"label":"Order #1042","active":true,"delay":0.4}`. Each override applies to its own scene.
 

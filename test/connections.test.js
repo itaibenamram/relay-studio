@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { routeConnections } from '../web/connections.js';
-import { drawDiagram, nodeBox } from '../web/diagram.js';
+import { applyScene, drawDiagram, nodeBox } from '../web/diagram.js';
 import { exportedSVG } from '../web/export.js';
 import { readDiagramFile } from '../web/source.js';
 
@@ -92,4 +92,35 @@ test('a direct link detours around another component when there is room',()=>{
   const [,y] = midpoint(path);
   const {top,bottom} = nodeBox(stock);
   assert.ok(y<top-5 || y>bottom+5);
+});
+
+test('links, shared tracks and components cannot be dimmed before their reveal',()=>{
+  const project = inventoryProject();
+  project.nodes[2].reveal = 's2';
+  project.nodes[2].frames = {s1:{state:'inactive'}};
+  project.edges[2].reveal = 's1';
+  const markup = drawDiagram(project,'s1',{allStages:true,editor:true,selection:{id:project.edges[2].id}});
+  assert.match(markup,/class="shared-track scene-hidden"\s+data-reveal-step="1"/);
+  assert.match(markup,/class="edge scene-hidden is-selected"/);
+  assert.match(markup,/class="node scene-hidden" data-node="n-stock"/);
+  assert.doesNotMatch(markup,/class="[^"]*scene-hidden[^"]*scene-muted/);
+
+  const classes = new Set();
+  const track = {
+    dataset:{revealStep:'1',emphasis:'112'},
+    classList:{toggle(name,on){ if (on) classes.add(name); else classes.delete(name); }},
+    hasAttribute:()=>false,
+    setAttribute(){},
+    removeAttribute(){},
+    querySelectorAll:()=>[],
+  };
+  const svg = {classList:{toggle(){}},querySelectorAll:()=>[track]};
+  applyScene(svg,0);
+  assert.deepEqual([...classes],['scene-hidden']);
+  applyScene(svg,1);
+  assert.deepEqual([...classes],['scene-muted']);
+  applyScene(svg,2);
+  assert.deepEqual([...classes],['scene-focused']);
+  applyScene(svg,0);
+  assert.deepEqual([...classes],['scene-hidden']);
 });

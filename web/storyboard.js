@@ -96,7 +96,7 @@ export function applyScene(svg,step,animate = true,restart = false) {
     if (hidden) item.setAttribute('aria-hidden','true');
     else item.removeAttribute('aria-hidden');
     if (item.hasAttribute('tabindex')) item.setAttribute('tabindex',hidden ? '-1' : '0');
-    const emphasis = Number(item.dataset.emphasis?.[step]);
+    const emphasis = hidden ? 0 : Number(item.dataset.emphasis?.[step]);
     item.classList.toggle('scene-focused',emphasis===2);
     item.classList.toggle('scene-muted',emphasis===1);
     for (const variant of item.querySelectorAll('[data-text-steps]')) {
@@ -135,7 +135,6 @@ export function applyScene(svg,step,animate = true,restart = false) {
 // Embedded alongside applyScene in the standalone player.
 export function setPlaybackMotion(svg,playing) {
   const moving = playing && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  svg.classList.toggle('motion-paused',!moving);
   if (moving) svg.unpauseAnimations?.();
   else svg.pauseAnimations?.();
 }

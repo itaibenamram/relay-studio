@@ -43,8 +43,7 @@ function plate(geometry, top, wall, stroke = 1.8, outline = '#474052') {
     <path d="${geometry.top}" fill="${top}" stroke="none"/>
     <path d="${geometry.frontRim}" fill="none" stroke="#786f87" stroke-opacity=".35" stroke-width="1"/>
     <path d="${geometry.frontRim}" transform="translate(0 -1)" fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="1"/>
-    <path class="component-outline" d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"
-      style="--outline-width:${stroke}px"/>`;
+    <path d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"/>`;
 }
 
 const tileBase = {halfU:42,halfV:42,radius:11,topZ:15};
@@ -74,7 +73,7 @@ function computer(c) {
     <g stroke-linejoin="round">
       <g transform="${screenPlane}">
         <rect x="-3.3" y="-1.2" width="62" height="44" rx="3.1" fill="#5a5362" stroke="#332e3a" stroke-width="1.8"/>
-        <rect class="component-outline" width="62" height="44" rx="3.1" fill="#3d3744" stroke="#332e3a" stroke-width="1.7" style="--outline-width:1.7px"/>
+        <rect width="62" height="44" rx="3.1" fill="#3d3744" stroke="#332e3a" stroke-width="1.7"/>
         <path d="M2.4 38V4.5q0-2 2-2H57" stroke="#8c8392" stroke-width=".8" fill="none"/>
         <rect x="4" y="4.5" width="54" height="34" rx="1.5" fill="#fbf9fd" stroke="none"/>
         <path d="M5 10h52V7q0-1-1-1H6q-1 0-1 1Z" fill="#ebe7f0" stroke="none"/>
@@ -97,10 +96,10 @@ function computer(c) {
 }
 
 function database(c) {
-  return '<path class="component-outline" d="M-48-45v66c0 13 21.5 23.5 48 23.5S48 34 48 21v-66" fill="' + c.cylinder + '"/>' +
+  return '<path d="M-48-45v66c0 13 21.5 23.5 48 23.5S48 34 48 21v-66" fill="' + c.cylinder + '"/>' +
     '<path d="M32-25v55q9-5 13-11v-54Z" fill="#554265" opacity=".1" stroke="none"/>' +
     '<path d="M-48-11C-48 2-26 12 0 12S48 2 48-11M-48 12c0 13 22 23 48 23s48-10 48-23" stroke="' + c.ink + '" stroke-opacity=".5" fill="none"/>' +
-    '<ellipse class="component-outline" cy="-45" rx="48" ry="23" fill="' + c.top + '"/><path d="M-40-41Q0-15 40-41" stroke="#fff" opacity=".7" fill="none"/>' +
+    '<ellipse cy="-45" rx="48" ry="23" fill="' + c.top + '"/><path d="M-40-41Q0-15 40-41" stroke="#fff" opacity=".7" fill="none"/>' +
     '<path d="M-34-22v42M-29-20v44" stroke="#fff" opacity=".27" fill="none"/>' +
     '<circle cx="28" cy="1" r="2" fill="#f8fffa" stroke="none"/><circle cx="28" cy="25" r="2" fill="#f8fffa" stroke="none"/>';
 }
@@ -298,7 +297,8 @@ export function selectionFrame(node,unitsPerPixel) {
   </g>`;
 }
 
-function emphasisClass(value) {
+function emphasisClass(value,hidden) {
+  if (hidden) return '';
   return value===2 ? ' scene-focused' : value===1 ? ' scene-muted' : '';
 }
 
@@ -325,7 +325,7 @@ function itemAttrs(item,frames,revealStep,activeStep,options,context,type,ariaNa
     ' data-'+type+'="'+esc(item.id)+'" tabindex="'+(hidden ? -1 : 0)+'" role="button" aria-label="'+esc(ariaName)+'"' : '';
   const emphasis = options.allStages ? ' data-emphasis="'+frames.map(frame=>frame.emphasis).join('')+'"' : '';
   const selected = options.selection?.id===item.id ? ' is-selected' : '';
-  return `class="${type}${hidden ? ' scene-hidden' : ''}${emphasisClass(frames[activeStep].emphasis)}${selected}${extraClass}"${editor}
+  return `class="${type}${hidden ? ' scene-hidden' : ''}${emphasisClass(frames[activeStep].emphasis,hidden)}${selected}${extraClass}"${editor}
     data-reveal-step="${revealStep}"${hidden ? ' aria-hidden="true"' : ''}${emphasis}${context}`;
 }
 
@@ -344,7 +344,7 @@ function nodeMarkup(node,frames,revealStep,activeStep,options) {
   return `<g ${attrs} transform="translate(${node.x} ${node.y}) scale(${node.size/100})"><g class="node-visual">
     ${glow(4,y2-12,(x2-x1)*.45,10)}
     <rect class="node-hit" x="${x1-5}" y="${y1-5}" width="${x2-x1+10}" height="${labelY-y1+33}" rx="8" fill="transparent"/>
-    ${drawing(node.type,node.color)}${captions}</g></g>`;
+    <g class="component-art">${drawing(node.type,node.color)}</g>${captions}</g></g>`;
 }
 
 const edgeInk = {request:'#6e53a9',response:'#307664',event:'#9a5936'};
@@ -407,23 +407,31 @@ function sharedTrack(edge,route,presentation,active) {
     if (pair.includes(2)) return 2;
     return pair.includes(0) ? 0 : 1;
   });
-  const hidden = active<reveal ? ' scene-hidden' : '';
-  return `<g class="shared-track${hidden}${emphasisClass(emphasis[active])}"
+  const hidden = active<reveal;
+  return `<g class="shared-track${hidden ? ' scene-hidden' : ''}${emphasisClass(emphasis[active],hidden)}"
     data-reveal-step="${reveal}" data-emphasis="${emphasis.join('')}">
     ${edgeTrack(path,'#695f71')}</g>`;
 }
 
+// Start from the painted silhouette and composite the animated echo behind the original artwork.
+const silhouettePulse = `
+  <filter id="relay-silhouette-pulse" x="-20%" y="-25%" width="140%" height="150%">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="0" result="expanded">
+      <animate attributeName="radius" values="0;3.2;5;0" keyTimes="0;.42;.86;1" dur="2.8s" repeatCount="indefinite"/>
+    </feMorphology>
+    <feComposite in="expanded" in2="SourceAlpha" operator="out" result="contour"/>
+    <feGaussianBlur in="contour" stdDeviation=".6" result="soft-contour"/>
+    <feFlood flood-color="#51445f" flood-opacity="0" result="halo-ink">
+      <animate attributeName="flood-opacity" values="0;.46;.32;0;0" keyTimes="0;.16;.44;.83;1" dur="2.8s" repeatCount="indefinite"/>
+    </feFlood>
+    <feComposite in="halo-ink" in2="soft-contour" operator="in" result="halo"/>
+    <feMerge><feMergeNode in="halo"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>`;
+
 const diagramMotion = `
   .diagram-area,.edge,.shared-track,.node{opacity:1;transition:opacity 320ms ease}
   .node-visual{transition:transform 380ms cubic-bezier(.2,.7,.2,1)}
-  .component-outline{transition:stroke-width 240ms ease}
-  .scene-focused .component-outline{stroke-width:calc(var(--outline-width,1.85px) + .65px)}
-  .node[data-emphasis]:not(.scene-hidden).scene-focused .component-outline{animation:relay-outline-pulse 2.7s ease-in-out infinite}
-  .motion-paused .component-outline{animation-play-state:paused}
-  @keyframes relay-outline-pulse{
-    0%,100%{stroke-width:calc(var(--outline-width,1.85px) + .35px)}
-    50%{stroke-width:calc(var(--outline-width,1.85px) + 1.5px)}
-  }
+  .node[data-emphasis].scene-focused:not(.scene-hidden) .component-art{filter:url(#relay-silhouette-pulse)}
   .node.scene-muted{opacity:.52}
   .edge.scene-muted,.shared-track.scene-muted{opacity:.34}
   .edge-hit-half{display:none}
@@ -439,7 +447,7 @@ const diagramMotion = `
   .scene-hidden .area-hit,.scene-hidden [data-canvas-field],.scene-text-hidden [data-canvas-field]{pointer-events:none}
   .packet-hidden{visibility:hidden}
   .instant-scene *{transition:none!important}
-  @media(prefers-reduced-motion:reduce){.edge-traffic{display:none}.node .component-outline{animation:none!important}.diagram-area,.edge,.shared-track,.node,.node-visual,.edge-line,.component-outline,.scene-text-variant{transition:none}}
+  @media(prefers-reduced-motion:reduce){.edge-traffic{display:none}.node[data-emphasis].scene-focused .component-art{filter:none}.diagram-area,.edge,.shared-track,.node,.node-visual,.edge-line,.scene-text-variant{transition:none}}
   .diagram-area.is-selected .area-boundary{stroke-width:2.5;stroke-opacity:1}
   .is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}
 `;
@@ -461,6 +469,7 @@ export function drawDiagram(project, sceneId, options = {}) {
   areaShapes.sort((a,b)=>b.geometry.width*b.geometry.depth-a.geometry.width*a.geometry.depth);
   const { x,y,width,height } = options.box ?? { x:0,y:0,width:W,height:H };
   return '<style>' + diagramMotion + '</style><defs>' + Object.keys(colors).map(color=>surfaceDefs(color,'relay')).join('') +
+    (options.allStages ? silhouettePulse : '') +
     '<filter id="shadow" x="-30%" y="-90%" width="160%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>' +
     '<pattern id="floor" x="0" y="0" width="47" height="24" patternUnits="userSpaceOnUse">' +
     '<path d="M-47-24 94 48M-47 48 94-24" stroke="#e0d4ec" stroke-width="1" fill="none"/></pattern>' +
