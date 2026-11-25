@@ -10,7 +10,7 @@ import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
 import { exportedHTML, exportedSVG } from './export.js';
 import { readDiagramFile, writeDiagramSource } from './source.js';
 import { inspectorMarkup } from './inspector.js';
-import { FLOW_DELAY_LIMIT,itemFrame,setItemFrame } from './storyboard.js';
+import { FLOW_DELAY_LIMIT,itemFrame,setItemFrame,setPlaybackMotion } from './storyboard.js';
 
 const $ = id => document.getElementById(id);
 const itemSelector = '[data-node], [data-edge], [data-area]';
@@ -273,8 +273,7 @@ function renderInspector() {
 }
 
 function updatePlayback() {
-  if (playing) diagram.unpauseAnimations?.();
-  else diagram.pauseAnimations?.();
+  setPlaybackMotion(diagram,playing);
   const label = playing ? 'Pause' : 'Play';
   if ($('play').getAttribute('aria-label') !== label) {
     $('play').setAttribute('aria-label',label);

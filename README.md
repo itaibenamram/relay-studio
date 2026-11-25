@@ -14,7 +14,7 @@ The original SVG components share a 3D projection in `web/geometry.js`. It produ
 
 Select a scene to enter a short **Scene note** or choose **Focus components**. Select a component or connection and use **This scene** to override its label or subtitle, change the message on a connection, or control which links animate and when their packets start. The regular Inspector fields set the defaults across scenes.
 
-Scenes use 1-based steps in Relay source and MCP. Set a node's `frames` to `[{"step":2,"subtitle":"Order saved","highlight":true}]` or an edge's `frames` to `[{"step":2,"label":"Order #1042","active":true,"delay":0.4}]`. Each entry applies only to its step. A scene caption uses `"sceneNotes":[{"step":2,"text":"Checkout saves the order before confirming it."}]`. Earlier connections stay visible. Newly introduced links animate by default, and marking a connection **Active** puts its endpoints and packets in focus for that scene.
+Scenes use 1-based steps in Relay source and MCP. Set a node's `frames` to `[{"step":2,"subtitle":"Order saved","highlight":true}]` or an edge's `frames` to `[{"step":2,"label":"Order #1042","active":true,"delay":0.4}]`. Each entry applies only to its step. A scene caption uses `"sceneNotes":[{"step":2,"text":"Checkout saves the order before confirming it."}]`. Every visible connection with motion enabled flows by default. When the scene has focus, automatic connections keep flowing if they touch a focused component. **Active** adds a connection and its endpoints to the focus. **Quiet** keeps a connection still in that scene.
 
 ## Group components in an area
 

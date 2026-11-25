@@ -1,5 +1,6 @@
 import { esc } from './catalog.js';
-import { applyScene, diagramBox, drawDiagram } from './diagram.js';
+import { diagramBox, drawDiagram } from './diagram.js';
+import { applyScene,setPlaybackMotion } from './storyboard.js';
 
 export function exportedSVG(project,id,{ grid = true, animated = false, box = diagramBox(project,id) } = {}) {
   const data = animated ? project : { ...project, edges:project.edges.map(edge=>({ ...edge,motion:'off' })) };
@@ -25,13 +26,13 @@ export function exportedHTML(project,{ grid = true } = {}) {
     exportedSVG(project,project.scenes[0].id,{ grid,box,animated:true }) + '</div><p id="caption" aria-live="polite" hidden></p><nav aria-label="Playback">' +
     '<button id="previous">Previous</button><button id="toggle">Play</button><button id="next">Next</button>' +
     '<button id="restart">Replay</button><span id="steps"></span></nav></main>' +
-    '<script>' + applyScene.toString() + ';const stage=document.querySelector("#frame"),svg=stage.querySelector("svg"),' +
+    '<script>' + applyScene.toString() + ';' + setPlaybackMotion.toString() + ';const stage=document.querySelector("#frame"),svg=stage.querySelector("svg"),' +
     'scenes=JSON.parse(stage.dataset.scenes),caption=document.querySelector("#caption"),prev=document.querySelector("#previous"),next=document.querySelector("#next"),toggle=document.querySelector("#toggle");' +
     'let index=0,running=false,motion=!matchMedia("(prefers-reduced-motion: reduce)").matches,timer;' +
     'const buttons=scenes.map((scene,i)=>{const b=document.createElement("button");b.textContent=scene.title;' +
     'b.onclick=()=>move(i);document.querySelector("#steps").append(b);return b});' +
     'function update(){clearTimeout(timer);toggle.textContent=running?"Pause":"Play";' +
-    'if(motion)svg.unpauseAnimations();else svg.pauseAnimations();' +
+    'setPlaybackMotion(svg,motion);' +
     'if(running)timer=setTimeout(()=>{if(index<scenes.length-1){index++;render()}else{running=false;update()}},scenes[index].duration*1000)}' +
     'function render(restart=false){applyScene(svg,index,true,restart);caption.textContent=scenes[index].note||"";caption.hidden=!scenes[index].note;buttons.forEach((b,i)=>i===index?b.setAttribute("aria-current","step"):b.removeAttribute("aria-current"));' +
     'prev.disabled=index===0;next.disabled=index===scenes.length-1;update()}' +

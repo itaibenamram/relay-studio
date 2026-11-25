@@ -46,13 +46,19 @@ function plate(geometry, top, wall, stroke = 1.8, outline = '#474052') {
     <path d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"/>`;
 }
 
-function block(c, depth = 42) {
-  const geometry = roundedTile({halfU:42,halfV:42,radius:11,topZ:15,depth});
+const tileBase = {halfU:42,halfV:42,radius:11,topZ:15};
+const tileDepth = {
+  computer:16,server:35,queue:17,worker:31,users:13,note:11,agent:16,cache:14,
+  'load-balancer':17,'object-storage':13,'api-gateway':16,'external-service':13,
+};
+
+function block(c,type) {
+  const geometry = roundedTile({...tileBase,depth:tileDepth[type]});
   return plate(geometry,c.top,c.wall);
 }
 
 function computer(c) {
-  const platform = block(c,16);
+  const platform = block(c,'computer');
   const deck = roundedTile({halfU:24,halfV:32,radius:4,topZ:19,depth:4,centerU:4});
   const screenOrigin = projectIso(-24,30,64);
   const screenPlane = `matrix(.9 -.405 .0818 1.0368 ${screenOrigin.join(' ')})`;
@@ -105,28 +111,28 @@ function queue(c) {
     });
     return plate(parcel,c.top,c.wall,1.15,c.ink);
   }).join('');
-  return block(c,17) + items;
+  return block(c,'queue') + items;
 }
 
 function worker(c) {
   const housing = roundedTile({
     halfU:17,halfV:17,radius:3.2,topZ:47,depth:32,centerU:-2,centerV:-2,
   });
-  return block(c,31) + plate(housing,c.top,c.wall,1.45,c.ink) +
+  return block(c,'worker') + plate(housing,c.top,c.wall,1.45,c.ink) +
     glyph('worker',5,-37,22,c.ink,'skewY(-24)');
 }
 
 function users(c) {
   const people = [[-30,-22],[1,-36],[31,-23],[-12,-7],[18,3]];
-  return block(c, 13) + people.map(([x,y], i) => '<g transform="translate(' + x + ' ' + y + ')"><rect x="-7" y="-16" width="14" height="23" rx="5" fill="' + (i % 2 ? c.top : c.left) + '"/><circle cy="-21" r="6.4" fill="' + c.top + '"/></g>').join('');
+  return block(c,'users') + people.map(([x,y], i) => '<g transform="translate(' + x + ' ' + y + ')"><rect x="-7" y="-16" width="14" height="23" rx="5" fill="' + (i % 2 ? c.top : c.left) + '"/><circle cy="-21" r="6.4" fill="' + c.top + '"/></g>').join('');
 }
 
 function note(c) {
-  return block(c, 11) + '<path d="M-43-16v-43Q-43-63-39-63H39Q43-63 43-59v43Q43-12 39-12H-39Q-43-12-43-16Z" fill="' + c.top + '"/><path d="M-30-50h60m-60 10h45m-45 10h52" stroke="' + c.ink + '" opacity=".55" fill="none"/>';
+  return block(c,'note') + '<path d="M-43-16v-43Q-43-63-39-63H39Q43-63 43-59v43Q43-12 39-12H-39Q-43-12-43-16Z" fill="' + c.top + '"/><path d="M-30-50h60m-60 10h45m-45 10h52" stroke="' + c.ink + '" opacity=".55" fill="none"/>';
 }
 
 function server(c) {
-  return block(c, 35) + '<path d="m-30-11 28 13v12l-28-13Zm0 19 28 13v12l-28-13Z" fill="' + c.top + '"/>' +
+  return block(c,'server') + '<path d="m-30-11 28 13v12l-28-13Zm0 19 28 13v12l-28-13Z" fill="' + c.top + '"/>' +
     '<path d="m-25-2 3 1m4 2 11 5m-18 11 3 1m4 2 11 5" fill="none"/>' +
     '<path d="m14 12 37-17m-37 26 37-17m-37 26 37-17" stroke="' + c.ink + '" opacity=".55" fill="none"/>' +
     glyph('server', -13, -34, 26, c.ink, 'matrix(1 .43 -1 .43 12 -5)');
@@ -135,7 +141,7 @@ function server(c) {
 function agent(c) {
   const body = roundedTile({halfU:22,halfV:19,radius:7,topZ:41,depth:26,centerU:-4,centerV:-4});
   const panel = roundedTile({halfU:14,halfV:12,radius:4,topZ:46,depth:5,centerU:-4,centerV:-4});
-  return block(c,16) + plate(body,c.top,c.wall,1.55,c.ink) + plate(panel,c.ink,c.right,1.25,c.ink) + `
+  return block(c,'agent') + plate(body,c.top,c.wall,1.55,c.ink) + plate(panel,c.ink,c.right,1.25,c.ink) + `
     <path d="M0-56v7m-7 0h14m-11 0v4m8-4v4" fill="none" stroke="#f8edff" stroke-width="1.5"/>
     <ellipse cy="-53" rx="4" ry="2.5" fill="#fff" stroke="#f8edff" stroke-width="1"/>
     <g transform="matrix(.9 -.405 0 1 3 -22)" fill="#faf3ff" stroke="${c.ink}" stroke-width=".8">
@@ -149,7 +155,7 @@ function cache(c) {
     return plate(board,c.top,c.wall,1.35,c.ink);
   }).join('');
   const origin = projectIso(-25,-17,38);
-  return block(c,14) + boards + `
+  return block(c,'cache') + boards + `
     <g transform="matrix(.9 .405 -.9 .405 ${origin.join(' ')})" stroke="${c.ink}" stroke-width=".85">
       <rect x="9" y="4" width="10" height="10" rx="1.5" fill="${c.right}"/>
       <rect x="22" y="4" width="10" height="10" rx="1.5" fill="${c.right}"/>
@@ -161,7 +167,7 @@ function cache(c) {
 function loadBalancer(c) {
   const appliance = roundedTile({halfU:28,halfV:22,radius:5,topZ:31,depth:16,centerU:-3,centerV:-3});
   const origin = projectIso(-3,-3,31);
-  return block(c,17) + plate(appliance,c.top,c.wall,1.6,c.ink) + `
+  return block(c,'load-balancer') + plate(appliance,c.top,c.wall,1.6,c.ink) + `
     <g transform="matrix(.9 .405 -.9 .405 ${origin.join(' ')})" fill="#fbfdff" stroke="${c.ink}" stroke-width="2.6">
       <path d="M-18 0H0M0-13v26m0-26h16M0 0h16M0 13h16" fill="none"/>
       <circle cx="-18" r="3.1" fill="${c.right}"/>
@@ -175,7 +181,7 @@ function objectStorage(c) {
   const lid = roundedTile({halfU:24.3,halfV:20.3,radius:4,topZ:58,depth:5,centerU:-3,centerV:-3});
   const face = projectIso(-18,16,43);
   const cap = projectIso(-3,-3,58);
-  return block(c,13) + plate(bin,c.top,c.wall,1.5,c.ink) + plate(lid,c.top,c.wall,1.4,c.ink) + `
+  return block(c,'object-storage') + plate(bin,c.top,c.wall,1.5,c.ink) + plate(lid,c.top,c.wall,1.4,c.ink) + `
     <g transform="matrix(.9 .405 0 1 ${face.join(' ')})">
       <rect width="26" height="14" rx="2" fill="#f7fffc" stroke="${c.ink}" stroke-width="1"/>
       <path d="M6 5h14M6 9h10" stroke="${c.ink}" stroke-width=".95"/>
@@ -190,7 +196,7 @@ function apiGateway(c) {
     centerU:offset-4,centerV:-offset-4,halfU:7,halfV:7,radius:2.5,topZ:61,depth:46,
   }));
   const rail = 'M-43-67h79q4 0 6 3l3 4v7q0 5-5 5h-82q-4 0-4-4v-11q0-4 3-4Z';
-  return block(c,16) + pillars.map(pillar=>plate(pillar,c.top,c.wall,1.5,c.ink)).join('') + `
+  return block(c,'api-gateway') + pillars.map(pillar=>plate(pillar,c.top,c.wall,1.5,c.ink)).join('') + `
     <path d="${rail}" fill="${c.wall}" stroke="none"/>
     <path d="M-43-67h79q4 0 5 4v6q0 4-4 4h-79q-4 0-4-4v-6q0-4 3-4Z" fill="${c.top}" stroke="none"/>
     <path d="M-43-54h80q3 0 4-3" stroke="#fff" stroke-width="1" fill="none"/>
@@ -202,7 +208,7 @@ function apiGateway(c) {
 function externalService(c) {
   const stand = roundedTile({halfU:14,halfV:10,radius:4,topZ:29,depth:14,centerU:0,centerV:0});
   const cloud = 'M-30-19C-39-19-45-25-45-33c0-7 5-13 12-15 1-11 11-19 22-19 10 0 18 5 22 13 3-2 7-3 11-2 7 1 12 7 13 14 6 1 10 6 10 12 0 6-5 11-11 11Z';
-  return block(c,13) + plate(stand,c.top,c.wall,1.4,c.ink) + `
+  return block(c,'external-service') + plate(stand,c.top,c.wall,1.4,c.ink) + `
     <path d="${cloud}" transform="translate(3.4 3.1)" fill="${c.wall}" stroke="${c.ink}" stroke-width="1.55"/>
     <path d="${cloud}" fill="${c.top}" stroke="${c.ink}" stroke-width="1.55"/>
     <path d="M-31-45c2-9 10-15 20-15" fill="none" stroke="#fff" stroke-width="1.8"/>
@@ -322,6 +328,25 @@ function itemAttrs(item,frames,revealStep,activeStep,options,context,type,ariaNa
     data-reveal-step="${revealStep}"${hidden ? ' aria-hidden="true"' : ''}${emphasis}${context}`;
 }
 
+function focusMarkup(type,animated) {
+  const gap = 7;
+  let shape;
+  if (type==='database') {
+    // The cylinder's front rim is centered at (0,21), with a 48 by 23.5 radius.
+    shape = `<ellipse cy="21" rx="${48+gap}" ry="${23.5+gap*.48}"/>`;
+  } else {
+    const {halfU,halfV,radius,topZ} = tileBase;
+    const {top} = roundedTile({
+      halfU:halfU+gap,halfV:halfV+gap,radius:radius+gap,topZ:topZ-tileDepth[type],depth:0,
+    });
+    shape = `<path d="${top}"/>`;
+  }
+  return `<g class="node-focus" fill="none" stroke="#429b84" stroke-width="1.9" pointer-events="none" aria-hidden="true">
+    <g stroke-opacity=".72">${shape}</g>
+    ${animated ? `<g class="node-focus-wave" stroke-width="2.4">${shape}</g>` : ''}
+  </g>`;
+}
+
 function nodeMarkup(node,frames,revealStep,activeStep,options) {
   const [x1,y1,x2,y2] = bounds[node.type];
   const labelY = y2+22;
@@ -336,8 +361,7 @@ function nodeMarkup(node,frames,revealStep,activeStep,options) {
   const attrs = itemAttrs(node,frames,revealStep,activeStep,options,'','node',frames[activeStep].title ?? node.title);
   return `<g ${attrs} transform="translate(${node.x} ${node.y}) scale(${node.size/100})"><g class="node-visual">
     ${glow(4,y2-12,(x2-x1)*.45,10)}
-    <ellipse class="node-focus" cy="${y2-14}" rx="${(x2-x1)*.59}" ry="19" fill="#cbb9f8" stroke="#9270dc"
-      stroke-opacity=".64" stroke-width="1.5" pointer-events="none"/>
+    ${frames.some(frame=>frame.emphasis===2) ? focusMarkup(node.type,options.allStages) : ''}
     <rect class="node-hit" x="${x1-5}" y="${y1-5}" width="${x2-x1+10}" height="${labelY-y1+33}" rx="8" fill="transparent"/>
     ${drawing(node.type,node.color)}${captions}</g></g>`;
 }
@@ -352,12 +376,15 @@ function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,options) {
   const canAnimate = options.allStages && frames.some(frame=>frame.flow!==null);
   const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,canAnimate ?
     ' data-flow-steps="'+frames.map(frame=>frame.flow ?? '').join(',')+'"' : '', 'edge',(shown.title ?? edge.title) || fallback);
-  const duration = Math.max(.72,Math.min(2.8,distance/145)).toFixed(2);
-  const packet = canAnimate ? `<g class="edge-packet packet-hidden" opacity="0" pointer-events="none">
-    <circle r="5" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.6"/>
-    <animateMotion dur="${duration}s" begin="indefinite" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;.84;1" path="${path}"/>
-    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.10;.79;.94;1" dur="${duration}s" begin="indefinite" repeatCount="indefinite"/>
-    </g>` : '';
+  const duration = Math.max(.96,Math.min(4.2,distance/108));
+  const count = distance>100 ? 2 : 1;
+  const packets = canAnimate ? `<g class="edge-traffic packet-hidden" pointer-events="none" aria-hidden="true">${
+    Array.from({length:count},(_,index)=>`<g class="edge-packet" data-offset="${(duration*index/count).toFixed(2)}" opacity="0">
+      <circle r="4.7" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.5"/>
+      <animateMotion dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite" calcMode="paced" path="${path}"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.10;.85;1"
+        dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite"/>
+    </g>`).join('')}</g>` : '';
   const caption = textVariants(edge,frames,activeStep,options.allStages,title=>{
     if (!title || !label) return '';
     const width = Array.from(title).length*7.65+16;
@@ -373,7 +400,7 @@ function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,options) {
     <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"
       ${edge.kind==='event' ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>
     <path class="edge-arrow" d="M-9.2-4.6 1 0-9.2 4.6Z" transform="translate(${end}) rotate(${angle})" fill="${ink}"
-      pointer-events="none"/>${packet}${caption}</g>`;
+      pointer-events="none"/>${packets}${caption}</g>`;
 }
 
 const diagramMotion = `
@@ -381,7 +408,15 @@ const diagramMotion = `
   .node-visual{transition:transform 380ms cubic-bezier(.2,.7,.2,1)}
   .node-focus{opacity:0;transition:opacity 300ms ease}
   .scene-focused .node-focus{opacity:1}
-  .scene-muted{opacity:.38}
+  .node-focus-wave{opacity:0;transform-box:fill-box;transform-origin:center}
+  .scene-focused:not(.scene-hidden) .node-focus-wave{animation:relay-focus-wave 2.8s cubic-bezier(.22,.61,.36,1) infinite}
+  .motion-paused .node-focus-wave{animation-play-state:paused}
+  @keyframes relay-focus-wave{
+    0%{opacity:.5;transform:scale(1)}
+    78%,100%{opacity:0;transform:scale(1.15)}
+  }
+  .node.scene-muted{opacity:.52}
+  .edge.scene-muted{opacity:.34}
   .scene-muted.is-selected{opacity:.9}
   .edge-line{transition:stroke-width 300ms ease}
   .scene-focused .edge-line{stroke-width:2.9}
@@ -392,7 +427,7 @@ const diagramMotion = `
   .scene-hidden .area-hit,.scene-hidden [data-canvas-field],.scene-text-hidden [data-canvas-field]{pointer-events:none}
   .packet-hidden{visibility:hidden}
   .instant-scene *{transition:none!important}
-  @media(prefers-reduced-motion:reduce){.edge-packet{visibility:hidden}.diagram-area,.edge,.node,.node-visual,.node-focus,.edge-line,.scene-text-variant{transition:none}}
+  @media(prefers-reduced-motion:reduce){.edge-traffic,.node-focus-wave{display:none}.diagram-area,.edge,.node,.node-visual,.node-focus,.edge-line,.scene-text-variant{transition:none}}
   .diagram-area.is-selected .area-boundary{stroke-width:2.5;stroke-opacity:1}
   .is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}
 `;

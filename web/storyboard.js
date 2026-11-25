@@ -56,24 +56,20 @@ export function scenePresentation(project,reveal) {
   project.scenes.forEach((scene,step)=>{
     const visibleEdges = project.edges.filter(edge=>edgeStep(edge)<=step);
     const focused = new Set(project.nodes.filter(node=>reveal(node)<=step && itemFrame(node,scene.id).highlight).map(node=>node.id));
-    const calledOut = visibleEdges.filter(edge=>itemFrame(edge,scene.id).active===true);
-    for (const edge of calledOut) {
+    for (const edge of visibleEdges) {
+      if (itemFrame(edge,scene.id).active!==true) continue;
       focused.add(edge.from);
       focused.add(edge.to);
     }
     const hasFocus = focused.size>0;
-    const newEdges = visibleEdges.filter(edge=>edgeStep(edge)===step);
-    const automatic = hasFocus ? visibleEdges.filter(edge=>{
-      const from = focused.has(edge.from), to = focused.has(edge.to);
-      return (from && to) || (edgeStep(edge)===step && (from || to));
-    }) : (newEdges.length ? newEdges : visibleEdges);
-    const animate = new Set(calledOut.length ? calledOut : automatic);
+    const visible = new Set(visibleEdges);
     for (const node of project.nodes) {
       nodeFrames.get(node.id).push({ ...itemFrame(node,scene.id), emphasis:hasFocus ? focused.has(node.id) ? 2 : 1 : 0 });
     }
     for (const edge of project.edges) {
       const frame = itemFrame(edge,scene.id);
-      const active = edgeStep(edge)<=step && (frame.active ?? animate.has(edge));
+      const relevant = !hasFocus || focused.has(edge.from) || focused.has(edge.to);
+      const active = visible.has(edge) && (frame.active ?? relevant);
       edgeFrames.get(edge.id).push({
         ...frame, emphasis:active && hasFocus ? 2 : hasFocus ? 1 : 0,
         flow:active && edge.motion==='flow' ? frame.delay ?? 0 : null,
@@ -86,8 +82,7 @@ export function scenePresentation(project,reveal) {
 // This function is also embedded in the standalone HTML player.
 export function applyScene(svg,step,animate = true,restart = false) {
   svg.classList.toggle('instant-scene',!animate);
-  const changed = svg.dataset.playbackStep!==String(step);
-  svg.dataset.playbackStep = step;
+  const now = svg.getCurrentTime?.() ?? 0;
   for (const item of svg.querySelectorAll('[data-reveal-step]')) {
     const hidden = Number(item.dataset.revealStep)>step;
     item.classList.toggle('scene-hidden',hidden);
@@ -104,16 +99,33 @@ export function applyScene(svg,step,animate = true,restart = false) {
       if (visible && item.hasAttribute('aria-label')) item.setAttribute('aria-label',variant.dataset.textName);
     }
     if (!item.hasAttribute('data-flow-steps')) continue;
-    const packet = item.querySelector('.edge-packet');
+    const traffic = item.querySelector('.edge-traffic');
     const delay = item.dataset.flowSteps.split(',')[step] ?? '';
-    if (delay===packet.dataset.delay && !restart && (!changed || delay==='' || Number(delay)===0)) continue;
-    // Replacing only the packet cancels scheduled starts from the prior scene.
-    const next = packet.cloneNode(true);
+    const previous = traffic.dataset.delay;
+    const alreadyMoving = previous!==undefined && previous!=='' && Number(traffic.dataset.startsAt)<=now;
+    if (!restart && (delay===previous || (delay==='0' && alreadyMoving))) {
+      traffic.dataset.delay = delay;
+      continue;
+    }
+    // Replace only the traffic group to cancel scheduled starts when a link goes quiet or is re-cued.
+    const next = traffic.cloneNode(true);
     next.dataset.delay = delay;
+    next.dataset.startsAt = String(now+Number(delay));
     next.classList.toggle('packet-hidden',delay==='');
-    packet.replaceWith(next);
+    traffic.replaceWith(next);
     if (delay!=='') {
-      for (const animation of next.querySelectorAll('animateMotion,animate')) animation.beginElementAt?.(Number(delay));
+      for (const packet of next.querySelectorAll('.edge-packet')) {
+        const start = Number(delay)+Number(packet.dataset.offset);
+        for (const animation of packet.querySelectorAll('animateMotion,animate')) animation.beginElementAt?.(start);
+      }
     }
   }
+}
+
+// Embedded alongside applyScene in the standalone player.
+export function setPlaybackMotion(svg,playing) {
+  const moving = playing && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  svg.classList.toggle('motion-paused',!moving);
+  if (moving) svg.unpauseAnimations?.();
+  else svg.pauseAnimations?.();
 }
