@@ -4,6 +4,9 @@ import { colors, components, flowColors, icons, esc } from './catalog.js';
 import { W, H, MIN_SCALE, MAX_SCALE, sceneContents, sceneTiming } from './project.js';
 import { areaGeometry, areaMarkup } from './areas.js';
 import { routeConnections } from './connections.js';
+import { longestText,scenePresentation } from './storyboard.js';
+
+export { applyScene } from './storyboard.js';
 
 function glow(cx, cy, rx, ry) {
   return `<ellipse cx="${cx+3}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#312638" opacity=".18" filter="url(#shadow)"/>
@@ -241,10 +244,12 @@ function labelWidth(node) {
 export function nodeBox(node, withLabel = false) {
   const [x1,y1,x2,y2] = bounds[node.type];
   const size = node.size / 100;
-  const wide = withLabel ? Math.max(labelWidth(node), Array.from(node.detail || '').length * 7.25) / 2 : 0;
+  const title = withLabel ? longestText(node,'title') : node.title;
+  const detail = withLabel ? longestText(node,'detail') : '';
+  const wide = withLabel ? Math.max(labelWidth({title}),Array.from(detail).length*7.25)/2 : 0;
   return {
     left: node.x + Math.min(x1,-wide) * size, top: node.y + y1 * size,
-    right: node.x + Math.max(x2,wide) * size, bottom: node.y + (y2 + (withLabel ? (node.detail ? 55 : 34) : 0)) * size,
+    right: node.x + Math.max(x2,wide) * size, bottom: node.y + (y2 + (withLabel ? (detail ? 55 : 34) : 0)) * size,
   };
 }
 
@@ -286,70 +291,111 @@ export function selectionFrame(node,unitsPerPixel) {
   </g>`;
 }
 
-function nodeMarkup(node, editor, revealStep, activeStep) {
-  const [x1,y1,x2,y2] = bounds[node.type];
-  const labelY = y2 + 22;
-  const width = labelWidth(node);
-  const hidden = revealStep > activeStep;
-  const attrs = editor ? ' data-node="' + esc(node.id) + '" tabindex="' + (hidden ? -1 : 0) + '" role="button" aria-label="' + esc(node.title) + '"' : '';
-  return '<g class="node' + (hidden ? ' scene-hidden' : '') + '" transform="translate(' +
-    node.x + ' ' + node.y + ') scale(' + node.size / 100 + ')"' + attrs + revealAttrs(revealStep,hidden) + '>' +
-    '<g class="node-visual">' + glow(4,y2-12,(x2-x1)*.45,10) +
-    '<rect class="node-hit" x="' + (x1-5) + '" y="' + (y1-5) + '" width="' + (x2-x1+10) + '" height="' +
-    (labelY-y1+(node.detail ? 33 : 17)) + '" rx="8" fill="transparent"/>' + drawing(node.type,node.color) +
-    (editor ? '<g data-canvas-field="title">' : '<g>') +
-    '<rect x="' + (-width/2) + '" y="' + (labelY-13) + '" width="' + width + '" height="25" rx="7" fill="#fffcff" stroke="#d7cce5" stroke-width="1.1"/>' +
-    '<text y="' + (labelY+4.5) + '" text-anchor="middle" fill="#30263e" font-size="14" font-weight="700">' + esc(node.title) + '</text></g>' +
-    (node.detail ? '<text' + (editor ? ' data-canvas-field="detail"' : '') + ' y="' + (labelY+27) +
-      '" text-anchor="middle" fill="#675874" font-size="12">' + esc(node.detail) + '</text>' : '') +
-    '</g></g>';
+function emphasisClass(value) {
+  return value===2 ? ' scene-focused' : value===1 ? ' scene-muted' : '';
 }
 
-function revealAttrs(step,hidden) {
-  return ' data-reveal-step="' + step + '"' + (hidden ? ' aria-hidden="true"' : '');
+function textVariants(item,frames,step,allStages,markup,fallback = '') {
+  if (!allStages) return markup(frames[step].title ?? item.title,frames[step].detail ?? item.detail);
+  const variants = new Map();
+  frames.forEach((frame,index)=>{
+    const title = frame.title ?? item.title;
+    const detail = frame.detail ?? item.detail;
+    const key = JSON.stringify([title,detail]);
+    if (!variants.has(key)) variants.set(key,{title,detail,steps:[]});
+    variants.get(key).steps.push(index);
+  });
+  return Array.from(variants.values(),({title,detail,steps})=>{
+    const hidden = !steps.includes(step);
+    return `<g class="scene-text-variant${hidden ? ' scene-text-hidden' : ''}" aria-hidden="${hidden}"
+      data-text-steps="${steps.join(' ')}" data-text-name="${esc(title || fallback)}">${markup(title,detail)}</g>`;
+  }).join('');
+}
+
+function itemAttrs(item,frames,revealStep,activeStep,options,context,type,ariaName) {
+  const hidden = revealStep>activeStep;
+  const editor = options.editor ?
+    ' data-'+type+'="'+esc(item.id)+'" tabindex="'+(hidden ? -1 : 0)+'" role="button" aria-label="'+esc(ariaName)+'"' : '';
+  const emphasis = options.allStages ? ' data-emphasis="'+frames.map(frame=>frame.emphasis).join('')+'"' : '';
+  const selected = options.selection?.id===item.id ? ' is-selected' : '';
+  return `class="${type}${hidden ? ' scene-hidden' : ''}${emphasisClass(frames[activeStep].emphasis)}${selected}"${editor}
+    data-reveal-step="${revealStep}"${hidden ? ' aria-hidden="true"' : ''}${emphasis}${context}`;
+}
+
+function nodeMarkup(node,frames,revealStep,activeStep,options) {
+  const [x1,y1,x2,y2] = bounds[node.type];
+  const labelY = y2+22;
+  const editorField = field => options.editor ? ' data-canvas-field="'+field+'"' : '';
+  const captions = textVariants(node,frames,activeStep,options.allStages,(title,detail)=>{
+    const width = labelWidth({title});
+    return `<g${editorField('title')}><rect x="${-width/2}" y="${labelY-13}" width="${width}" height="25" rx="7"
+      fill="#fffcff" stroke="#d7cce5" stroke-width="1.1"/>
+      <text y="${labelY+4.5}" text-anchor="middle" fill="#30263e" font-size="14" font-weight="700">${esc(title)}</text></g>${
+      detail ? `<text${editorField('detail')} y="${labelY+27}" text-anchor="middle" fill="#675874" font-size="12">${esc(detail)}</text>` : ''}`;
+  });
+  const attrs = itemAttrs(node,frames,revealStep,activeStep,options,'','node',frames[activeStep].title ?? node.title);
+  return `<g ${attrs} transform="translate(${node.x} ${node.y}) scale(${node.size/100})"><g class="node-visual">
+    ${glow(4,y2-12,(x2-x1)*.45,10)}
+    <ellipse class="node-focus" cy="${y2-14}" rx="${(x2-x1)*.59}" ry="19" fill="#cbb9f8" stroke="#9270dc"
+      stroke-opacity=".64" stroke-width="1.5" pointer-events="none"/>
+    <rect class="node-hit" x="${x1-5}" y="${y1-5}" width="${x2-x1+10}" height="${labelY-y1+33}" rx="8" fill="transparent"/>
+    ${drawing(node.type,node.color)}${captions}</g></g>`;
 }
 
 const edgeInk = {request:'#6e53a9',response:'#307664',event:'#9a5936'};
 
-function edgeMarkup(edge, route, from, to, selected, editor, phase, revealStep, activeStep) {
+function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,options) {
   const {path,end,angle,distance,label} = route;
   const ink = edgeInk[edge.kind];
-  const hidden = revealStep > activeStep;
-  const attrs = editor ? ' data-edge="' + esc(edge.id) + '" tabindex="' + (hidden ? -1 : 0) + '" role="button" aria-label="' +
-    esc(edge.title || from.title + ' to ' + to.title) + '"' : '';
-  const duration = Math.max(1.8,Math.min(7,distance/60)).toFixed(2);
-  const count = distance>185 ? 2 : 1;
-  const packets = edge.motion === 'flow' ? Array.from({length:count},(_,index) => {
-    const begin = ((index/count + phase/3 - 1) * duration).toFixed(2);
-    return `<circle r="4.8" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.4" opacity="0" pointer-events="none">
-      <animateMotion dur="${duration}s" begin="${begin}s" repeatCount="indefinite" path="${path}"/>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.11;.84;1" dur="${duration}s" begin="${begin}s" repeatCount="indefinite"/>
-    </circle>`;
-  }).join('') : '';
-  const caption = label ? `<g${editor ? ' data-canvas-field="title"' : ''} transform="translate(${label.center})">
-    <rect x="${-label.width/2}" y="${-label.height/2}" width="${label.width}" height="${label.height}" rx="6"
-      fill="#fffcff" stroke="${ink}" stroke-opacity=".25"/>
-    <text text-anchor="middle" y="4.25" fill="#3d304c" font-size="12.5" font-weight="600">${esc(edge.title)}</text></g>` : '';
-  return '<g class="edge' + (hidden ? ' scene-hidden' : '') + (selected ? ' is-selected' : '') + '"' +
-    attrs + revealAttrs(revealStep,hidden) + '>' +
-    `<path d="${path}" fill="none" stroke="transparent" stroke-width="15"/>
-    <path d="${path}" fill="none" stroke="#fffcff" stroke-opacity=".88" stroke-width="5" stroke-linecap="round" pointer-events="none"/>
-    <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.25" stroke-linecap="round"
-      ${edge.kind === 'event' ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>
-    <path class="edge-arrow" d="M-9-4.5 1 0-9 4.5Z" transform="translate(${end}) rotate(${angle})" fill="${ink}" pointer-events="none"/>` +
-    packets + caption + '</g>';
+  const shown = frames[activeStep];
+  const fallback = from.title+' to '+to.title;
+  const canAnimate = options.allStages && frames.some(frame=>frame.flow!==null);
+  const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,canAnimate ?
+    ' data-flow-steps="'+frames.map(frame=>frame.flow ?? '').join(',')+'"' : '', 'edge',(shown.title ?? edge.title) || fallback);
+  const duration = Math.max(.72,Math.min(2.8,distance/145)).toFixed(2);
+  const packet = canAnimate ? `<g class="edge-packet packet-hidden" opacity="0" pointer-events="none">
+    <circle r="5" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.6"/>
+    <animateMotion dur="${duration}s" begin="indefinite" repeatCount="indefinite" calcMode="linear" keyPoints="0;1;1" keyTimes="0;.84;1" path="${path}"/>
+    <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.10;.79;.94;1" dur="${duration}s" begin="indefinite" repeatCount="indefinite"/>
+    </g>` : '';
+  const caption = textVariants(edge,frames,activeStep,options.allStages,title=>{
+    if (!title || !label) return '';
+    const width = Array.from(title).length*7.65+16;
+    return `<g${options.editor ? ' data-canvas-field="title"' : ''} transform="translate(${label.center})">
+      <rect x="${-width/2}" y="${-label.height/2}" width="${width}" height="${label.height}" rx="6"
+        fill="#fffcff" stroke="${ink}" stroke-opacity=".28"/>
+      <text text-anchor="middle" y="4.25" fill="#3d304c" font-size="12.5" font-weight="600">${esc(title)}</text></g>`;
+  },fallback);
+  return `<g ${attrs}>
+    <path d="${path}" fill="none" stroke="transparent" stroke-width="16"/>
+    <path class="edge-halo" d="${path}" fill="none" stroke="#fffcff" stroke-opacity=".92" stroke-width="5.4"
+      stroke-linecap="round" pointer-events="none"/>
+    <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"
+      ${edge.kind==='event' ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>
+    <path class="edge-arrow" d="M-9.2-4.6 1 0-9.2 4.6Z" transform="translate(${end}) rotate(${angle})" fill="${ink}"
+      pointer-events="none"/>${packet}${caption}</g>`;
 }
 
-export function applyScene(svg,step,animate = true) {
-  svg.classList.toggle('instant-scene',!animate);
-  for (const item of svg.querySelectorAll('[data-reveal-step]')) {
-    const hidden = Number(item.dataset.revealStep) > step;
-    item.classList.toggle('scene-hidden',hidden);
-    if (hidden) item.setAttribute('aria-hidden','true');
-    else item.removeAttribute('aria-hidden');
-    if (item.hasAttribute('tabindex')) item.setAttribute('tabindex',hidden ? '-1' : '0');
-  }
-}
+const diagramMotion = `
+  .diagram-area,.edge,.node{opacity:1;transition:opacity 320ms ease}
+  .node-visual{transition:transform 380ms cubic-bezier(.2,.7,.2,1)}
+  .node-focus{opacity:0;transition:opacity 300ms ease}
+  .scene-focused .node-focus{opacity:1}
+  .scene-muted{opacity:.38}
+  .scene-muted.is-selected{opacity:.9}
+  .edge-line{transition:stroke-width 300ms ease}
+  .scene-focused .edge-line{stroke-width:2.9}
+  .scene-hidden{opacity:0;pointer-events:none}
+  .node.scene-hidden .node-visual{transform:translateY(9px)}
+  .scene-text-variant{transition:opacity 160ms ease}
+  .scene-text-hidden{opacity:0;pointer-events:none}
+  .scene-hidden .area-hit,.scene-hidden [data-canvas-field],.scene-text-hidden [data-canvas-field]{pointer-events:none}
+  .packet-hidden{visibility:hidden}
+  .instant-scene *{transition:none!important}
+  @media(prefers-reduced-motion:reduce){.edge-packet{visibility:hidden}.diagram-area,.edge,.node,.node-visual,.node-focus,.edge-line,.scene-text-variant{transition:none}}
+  .diagram-area.is-selected .area-boundary{stroke-width:2.5;stroke-opacity:1}
+  .is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}
+`;
 
 export function drawDiagram(project, sceneId, options = {}) {
   const { active,reveal } = sceneTiming(project,sceneId);
@@ -358,34 +404,26 @@ export function drawDiagram(project, sceneId, options = {}) {
     { nodes:project.nodes, edges:project.edges, areas:project.areas ?? [], byId:allNodes } :
     sceneContents(project,sceneId);
   const routes = routeConnections(project.edges,allNodes,nodeBox);
+  const presentation = scenePresentation(project,reveal);
   const areaShapes = areas.map(area=>({area, geometry:areaGeometry(area,allNodes,nodeBox)}));
   areaShapes.sort((a,b)=>b.geometry.width*b.geometry.depth-a.geometry.width*a.geometry.depth);
   const { x,y,width,height } = options.box ?? { x:0,y:0,width:W,height:H };
-  return '<style>' +
-    '.diagram-area,.edge,.node{opacity:1;transition:opacity 420ms ease}.node .node-visual{transition:transform 480ms cubic-bezier(.18,.75,.28,1)}' +
-    '.scene-hidden{opacity:0;pointer-events:none}.node.scene-hidden .node-visual{transform:translateY(13px)}' +
-    '.instant-scene .diagram-area,.instant-scene .node,.instant-scene .edge,.instant-scene .node-visual{transition:none}' +
-    '@media(prefers-reduced-motion:reduce){.diagram-area,.node,.edge,.node .node-visual{transition:none}}' +
-    '.diagram-area.is-selected .area-boundary{stroke-width:2.5;stroke-opacity:1}' +
-    '.scene-hidden .area-hit,.scene-hidden [data-canvas-field]{pointer-events:none}' +
-    '.is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}' +
-    '</style><defs>' + Object.keys(colors).map(color=>surfaceDefs(color,'relay')).join('') +
+  return '<style>' + diagramMotion + '</style><defs>' + Object.keys(colors).map(color=>surfaceDefs(color,'relay')).join('') +
     '<filter id="shadow" x="-30%" y="-90%" width="160%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>' +
     '<pattern id="floor" x="0" y="0" width="47" height="24" patternUnits="userSpaceOnUse">' +
     '<path d="M-47-24 94 48M-47 48 94-24" stroke="#e0d4ec" stroke-width="1" fill="none"/></pattern>' +
     '<radialGradient id="wash"><stop offset="0" stop-color="#f8f3ff" stop-opacity=".02"/><stop offset="1" stop-color="#f9f6fb" stop-opacity=".83"/></radialGradient></defs>' +
-    '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '" fill="#f8f4fb"/>' +
-    (options.grid !== false ? '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '" fill="url(#floor)"/>' : '') +
-    '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '" fill="url(#wash)" pointer-events="none"/>' +
+    `<rect data-canvas-background="" x="${x}" y="${y}" width="${width}" height="${height}" fill="#f8f4fb"/>` +
+    (options.grid !== false ? `<rect data-canvas-background="" x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#floor)"/>` : '') +
+    `<rect data-canvas-background="" x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#wash)" pointer-events="none"/>` +
     '<g font-family="ui-monospace, SFMono-Regular, Consolas, monospace">' +
     areaShapes.map(({area,geometry})=>areaMarkup(area,geometry,reveal(area),active,options)).join('') +
-    edges.map((edge,i) => {
+    edges.map(edge => {
       const from = byId.get(edge.from);
       const to = byId.get(edge.to);
-      return edgeMarkup(edge,routes.get(edge.id),from,to,options.selection?.id===edge.id,options.editor,
-        (i*.41)%1,Math.max(reveal(edge),reveal(from),reveal(to)),active);
+      return edgeMarkup(edge,routes.get(edge.id),presentation.edges.get(edge.id),from,to,presentation.edgeStep(edge),active,options);
     }).join('') +
-    nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,options.editor,reveal(node),active)).join('') +
+    nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,presentation.nodes.get(node.id),reveal(node),active,options)).join('') +
     '</g>' + (options.editor ? '<g id="selection-overlay"></g>' : '');
 }
 

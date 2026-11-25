@@ -1,4 +1,5 @@
 import { components, colors, flowColors } from './catalog.js';
+import { FLOW_DELAY_LIMIT, SCENE_NOTE_LIMIT } from './storyboard.js';
 import {
   AREA_DEFAULTS, AREA_MAX_PADDING, AREA_MAX_SIZE, AREA_MIN_PADDING, AREA_MIN_SIZE,
   H, LIMITS, MAX_SCALE, MIN_SCALE, W, validateProject,
@@ -9,6 +10,7 @@ export const sourceCatalog = {
   colors:Object.keys(colors),
   signals:Object.keys(flowColors),
   limits:LIMITS,
+  sceneNoteLimit:SCENE_NOTE_LIMIT, flowDelayLimit:FLOW_DELAY_LIMIT,
   areaDefaults:AREA_DEFAULTS,
   areaSize:{min:AREA_MIN_SIZE,max:AREA_MAX_SIZE},
   areaPadding:{min:AREA_MIN_PADDING,max:AREA_MAX_PADDING},
@@ -18,13 +20,18 @@ export const sourceCatalog = {
 
 // The Worker bundle embeds this factory. Keep its dependencies in the catalog argument.
 export function createDiagramSource(catalog) {
-  const { types, colors, signals, limits, areaDefaults, areaSize, areaPadding, scale, canvasCenter } = catalog;
+  const { types, colors, signals, limits, areaDefaults, areaSize, areaPadding, scale, canvasCenter, sceneNoteLimit, flowDelayLimit } = catalog;
   const format = 'relay/v1';
   const shortId = /^[a-zA-Z0-9_-]{1,32}$/;
   const nodeId = {type:'string', minLength:1, maxLength:32, pattern:'^[a-zA-Z0-9_-]+$'};
   const coordinate = {type:'number', minimum:-50000, maximum:50000, description:'Optional canvas coordinate. Usually omit.'};
   const defaultDuration = (index,count) => index===count-1 ? 5 : 4;
   const defaultRoute = kind => kind==='response' ? 'angled' : 'straight';
+  const stepNumber = {type:'integer',minimum:1,maximum:limits.scenes};
+  const sceneFrames = properties => ({
+    type:'array',maxItems:limits.scenes,
+    items:{type:'object',additionalProperties:false,required:['step'],properties:{step:stepNumber,...properties}},
+  });
   const schema = {
     type: 'object',
     additionalProperties: false,
@@ -42,6 +49,12 @@ export function createDiagramSource(catalog) {
         description:'Optional duration in seconds for each scene, in order.',
         items:{type:'integer', minimum:1, maximum:60},
       },
+      sceneNotes: {
+        type:'array',maxItems:limits.scenes,
+        description:'Optional text shown below the diagram in the specified scenes.',
+        items:{type:'object',additionalProperties:false,required:['step','text'],
+          properties:{step:stepNumber,text:{type:'string',minLength:1,maxLength:sceneNoteLimit}}},
+      },
       nodes: {
         type:'array', maxItems:limits.nodes,
         items:{
@@ -51,6 +64,11 @@ export function createDiagramSource(catalog) {
             type:{type:'string', enum:Object.keys(types)},
             label:{type:'string', maxLength:32},
             subtitle:{type:'string', maxLength:48},
+            frames:{
+              ...sceneFrames({label:{type:'string',minLength:1,maxLength:32},subtitle:{type:'string',maxLength:48},
+                highlight:{type:'boolean'}}),
+              description:'Change this component’s text or highlight it in individual scenes. Each override applies only to its step.',
+            },
             step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene, 1-indexed. Default: 1.'},
             color:{type:'string', enum:colors},
             x:coordinate,
@@ -92,6 +110,11 @@ export function createDiagramSource(catalog) {
             step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene. Defaults to when both endpoints are visible.'},
             route:{type:'string', enum:['straight','angled']},
             still:{type:'boolean', description:'Set true for a connection without moving packets.'},
+            frames:{
+              ...sceneFrames({label:{type:'string',maxLength:38},active:{type:'boolean'},
+                delay:{type:'number',minimum:0,maximum:flowDelayLimit}}),
+              description:'Change the connection message, activate or quiet the flow, or delay its packets in a scene. Each override applies only to its step.',
+            },
           },
         },
       },
@@ -194,6 +217,30 @@ export function createDiagramSource(catalog) {
       if (step > scenes.length) throw new TypeError(label + ': step ' + step + ' exceeds the ' + scenes.length + ' available scenes');
       return step;
     };
+    function framesAt(entries,label,read) {
+      const frames = {};
+      const seen = new Set();
+      for (const entry of entries ?? []) {
+        const step = stage(entry.step,label);
+        if (seen.has(step)) throw new TypeError(label+': duplicate step '+step);
+        seen.add(step);
+        const frame = read(entry);
+        if (Object.keys(frame).length) frames['s'+step] = frame;
+      }
+      return Object.keys(frames).length ? {frames} : {};
+    }
+    const noteFrames = framesAt(input.sceneNotes,'Scene notes',entry=>({note:entry.text.trim()})).frames;
+    for (const scene of scenes) Object.assign(scene,noteFrames?.[scene.id]);
+    const nodeFrame = entry => ({
+      ...(entry.label!==undefined ? {title:entry.label.trim()} : {}),
+      ...(entry.subtitle!==undefined ? {detail:entry.subtitle.trim()} : {}),
+      ...(entry.highlight!==undefined ? {highlight:entry.highlight} : {}),
+    });
+    const edgeFrame = entry => ({
+      ...(entry.label!==undefined ? {title:entry.label.trim()} : {}),
+      ...(entry.active!==undefined ? {active:entry.active} : {}),
+      ...(entry.delay!==undefined ? {delay:Math.round(entry.delay*10)/10} : {}),
+    });
     const byId = new Map();
     for (const node of input.nodes) {
       if (byId.has(node.id)) throw new TypeError('Duplicate component ID: ' + node.id);
@@ -235,12 +282,14 @@ export function createDiagramSource(catalog) {
           detail:node.subtitle?.trim() ?? type.detail,color:node.color ?? type.color,
           x:Math.round(node.x ?? location.x),y:Math.round(node.y ?? location.y),
           size:node.size ?? 100,reveal:'s'+node.step,
+          ...framesAt(node.frames,'Component '+node.id+' frames',nodeFrame),
         };
       }),
       edges:edges.map((edge,index)=>({
         id:'e'+(index+1),from:'n-'+edge.from,to:'n-'+edge.to,
         title:edge.label?.trim() ?? '',kind:edge.kind, motion:edge.still ? 'off' : 'flow',
         route:edge.route ?? defaultRoute(edge.kind),reveal:'s'+edge.step,
+        ...framesAt(edge.frames,'Connection '+(index+1)+' frames',edgeFrame),
       })),
     };
   }
@@ -272,10 +321,17 @@ export function createDiagramSource(catalog) {
     const typeNames = Object.fromEntries(Object.entries(types).map(([name,type])=>[type.id,name]));
     const scenes = project.scenes.map(scene=>scene.title);
     const durations = project.scenes.map(scene=>scene.duration);
+    const sceneNotes = project.scenes.flatMap((scene,index)=>scene.note ? [{step:index+1,text:scene.note}] : []);
+    const writeFrames = item => Object.entries(item.frames ?? {}).sort(([a],[b])=>steps.get(a)-steps.get(b)).map(([id,frame])=>{
+      const { title,detail,...rest } = frame;
+      return {step:steps.get(id),...(title===undefined ? {} : {label:title}),
+        ...(detail===undefined ? {} : {subtitle:detail}),...rest};
+    });
     const nodes = project.nodes.map(node=>({id:aliases.get(node.id),type:typeNames[node.type]}));
     const edges = project.edges.map(edge=>{
       const step = steps.get(edge.reveal);
       const defaultStep = Math.max(nodeSteps.get(edge.from),nodeSteps.get(edge.to));
+      const frames = writeFrames(edge);
       return {
         from:aliases.get(edge.from),to:aliases.get(edge.to),
         ...(edge.title ? {label:edge.title} : {}),
@@ -283,6 +339,7 @@ export function createDiagramSource(catalog) {
         ...(edge.motion==='off' ? {still:true} : {}),
         ...(edge.route!==defaultRoute(edge.kind) ? {route:edge.route} : {}),
         ...(step!==defaultStep ? {step} : {}),
+        ...(frames.length ? {frames} : {}),
       };
     });
     const positions = layout(nodes,edges);
@@ -291,6 +348,8 @@ export function createDiagramSource(catalog) {
       const type = types[spec.type];
       const step = nodeSteps.get(node.id);
       const origin = positions.get(spec.id);
+      const frames = writeFrames(node);
+      if (frames.length) spec.frames = frames;
       if (node.title!==type.name) spec.label = node.title;
       if (node.detail!==type.detail) spec.subtitle = node.detail;
       if (node.color!==type.color) spec.color = node.color;
@@ -319,6 +378,7 @@ export function createDiagramSource(catalog) {
       format,title:project.title,
       ...(scenes.length!==1 || scenes[0]!=='Overview' ? {scenes} : {}),
       ...(durations.some((value,index)=>value!==defaultDuration(index,scenes.length)) ? {sceneDurations:durations} : {}),
+      ...(sceneNotes.length ? {sceneNotes} : {}),
       nodes,
       ...(edges.length ? {edges} : {}),
       ...(areas.length ? {areas} : {}),

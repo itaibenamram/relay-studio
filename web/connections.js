@@ -1,5 +1,7 @@
+import { longestText } from './storyboard.js';
+
 const LABEL_HEIGHT = 22;
-const ROUTE_SAMPLES = 12;
+const CORNER_RADIUS = 12;
 const LANE_SPACING = 32;
 const MAX_LANE_SPREAD = 360;
 
@@ -30,23 +32,30 @@ function port({center,radii},direction,lateral,offset) {
   return add(add(center,scale(lateral,offset)),scale(direction,t+5));
 }
 
-function curvePoint(points,t) {
-  const [a,b,c,d] = points;
-  const ab = mix(a,b,t), bc = mix(b,c,t), cd = mix(c,d,t);
-  return mix(mix(ab,bc,t),mix(bc,cd,t),t);
-}
-
-function trace(points,straight) {
-  const [start,first,last,end] = points;
-  const samples = Array.from({length:ROUTE_SAMPLES+1},(_,i)=>curvePoint(points,i/ROUTE_SAMPLES));
-  let distance = 0;
-  for (let i=1;i<samples.length;i++) distance += length(subtract(samples[i],samples[i-1]));
+function roundedTrack(points) {
+  const start = points[0];
+  const end = points.at(-1);
+  const samples = [start];
+  let path = 'M'+point(start);
+  for (let i=1;i<points.length-1;i++) {
+    const corner = points[i];
+    const before = subtract(points[i-1],corner);
+    const after = subtract(points[i+1],corner);
+    const radius = Math.min(CORNER_RADIUS,length(before)*.37,length(after)*.37);
+    const enter = add(corner,scale(unit(before),radius));
+    const exit = add(corner,scale(unit(after),radius));
+    path += 'L'+point(enter)+'Q'+point(corner)+' '+point(exit);
+    samples.push(enter);
+    for (const t of [.25,.5,.75,1]) samples.push(mix(mix(enter,corner,t),mix(corner,exit,t),t));
+  }
+  samples.push(end);
+  path += 'L'+point(end);
+  const stops = [0];
+  for (let i=1;i<samples.length;i++) stops.push(stops.at(-1)+length(subtract(samples[i],samples[i-1])));
+  const previous = samples.at(-2);
   return {
-    path:'M'+point(start)+(straight ? 'L'+point(end) : 'C'+[first,last,end].map(point).join(' ')),
-    end:point(end),
-    angle:Math.atan2(end[1]-last[1],end[0]-last[0])*180/Math.PI,
-    distance,
-    samples,
+    path,end:point(end),angle:Math.atan2(end[1]-previous[1],end[0]-previous[0])*180/Math.PI,
+    distance:stops.at(-1), samples, stops,
     bounds:{
       left:Math.min(...points.map(([x])=>x))-8, top:Math.min(...points.map(([,y])=>y))-8,
       right:Math.max(...points.map(([x])=>x))+8, bottom:Math.max(...points.map(([,y])=>y))+8,
@@ -54,7 +63,14 @@ function trace(points,straight) {
   };
 }
 
-function routePair(edges,first,second,routes) {
+function pointAlong({samples,stops,distance},fraction) {
+  const at = distance*fraction;
+  const next = stops.findIndex(stop=>stop>at);
+  if (next<1) return samples.at(-1);
+  return mix(samples[next-1],samples[next],(at-stops[next-1])/(stops[next]-stops[next-1]));
+}
+
+function routePair(edges,first,second,routes,obstacles) {
   const delta = subtract(second.center,first.center);
   const forward = length(delta)>0 ? unit(delta) : [1,0];
   const lateral = normal(forward);
@@ -69,7 +85,8 @@ function routePair(edges,first,second,routes) {
   const outside = scale(lateral,bendSide);
   const laneSpacing = Math.min(LANE_SPACING,Math.max(12,Math.abs(runway)*.38),MAX_LANE_SPREAD/Math.max(1,gaps));
 
-  edges.forEach(({edge,reverse},index)=>{
+  const corridor = detour => edges.map(({edge},index)=>{
+
     const lane = index-gaps/2;
     const offset = lane*portSpacing;
     let a,b,c,d;
@@ -78,28 +95,51 @@ function routePair(edges,first,second,routes) {
       const outTo = unit(subtract(outside,scale(forward,.65)));
       a = port(first,outFrom,normal(outFrom),offset*.6);
       d = port(second,outTo,normal(outTo),offset*.6);
-      const lift = 24+index*Math.min(16,laneSpacing*.6);
+      const lift = 27+index*Math.min(17,laneSpacing*.6)+detour*bendSide;
       b = add(a,add(scale(outside,lift),scale(forward,Math.max(12,length(delta)*.22))));
       c = add(d,subtract(scale(outside,lift),scale(forward,Math.max(12,length(delta)*.22))));
     } else {
       a = port(first,forward,lateral,offset);
       d = port(second,opposite,lateral,offset);
-      const ahead = scale(forward,dot(subtract(d,a),forward)*.34);
+      const ahead = scale(forward,dot(subtract(d,a),forward)*.28);
       const angled = edge.route==='angled';
-      const baseBend = separated ? lane*(laneSpacing-portSpacing)*4/3 : 0;
-      const curve = separated ? Math.min(3.5,laneSpacing*.15) : Math.min(47,runway*.23);
-      const bend = baseBend+(angled ? bendSide*curve : 0);
+      const baseBend = lane*(laneSpacing-portSpacing);
+      const curve = separated ? Math.min(2.5,laneSpacing*.1) : Math.min(30,runway*.21);
+      const bend = detour+baseBend+(angled ? bendSide*curve : 0);
       const flare = scale(lateral,bend);
       b = add(add(a,ahead),flare);
       c = add(subtract(d,ahead),flare);
     }
-    const points = [a,b,c,d];
-    const straight = runway>=24 && !separated && edge.route==='straight';
-    const route = trace(reverse ? points.slice().reverse() : points,straight);
-    routes.set(edge.id,{
-      ...route,points,lateral,
-      labelSide:Math.sign(lane) || (edge.route==='angled' || runway<24 ? bendSide : -bendSide),
-    });
+    const straight = runway>=24 && !separated && edge.route==='straight' && detour===0;
+    const points = straight ? [a,d] : [a,b,c,d];
+    return {points,labelSide:Math.sign(lane) || (detour ? Math.sign(detour) :
+      edge.route==='angled' || runway<24 ? bendSide : -bendSide)};
+  });
+
+  let chosen = corridor(0);
+  const crossings = paths => paths.reduce((total,{points})=>{
+    const route = roundedTrack(points);
+    return total+obstacles.filter(box=>intersects(box,route.bounds) && coversTrack(box,route.samples)).length;
+  },0);
+  let blocked = crossings(chosen);
+  if (blocked && runway>=24) {
+    for (const offset of [48,92,150,224]) {
+      for (const side of [bendSide,-bendSide]) {
+        const candidate = corridor(offset*side);
+        const hits = crossings(candidate);
+        if (hits<blocked) {
+          chosen = candidate;
+          blocked = hits;
+        }
+        if (!blocked) break;
+      }
+      if (!blocked) break;
+    }
+  }
+  edges.forEach(({edge,reverse},index)=>{
+    const {points,labelSide} = chosen[index];
+    const route = roundedTrack(reverse ? points.slice().reverse() : points);
+    routes.set(edge.id,{...route,lateral,labelSide,reverse});
   });
 }
 
@@ -125,13 +165,13 @@ function labelBox([x,y],width,padding = 0) {
   return {left:x-width/2-padding,right:x+width/2+padding,top:y-LABEL_HEIGHT/2-padding,bottom:y+LABEL_HEIGHT/2+padding};
 }
 
-function placeLabel(edge,route,tracks,occupied) {
-  const width = Array.from(edge.title).length*7.65+16;
+function placeLabel(title,route,tracks,occupied) {
+  const width = Array.from(title).length*7.65+16;
   let best;
   for (const distance of [0,12,27]) {
     for (const side of [route.labelSide,-route.labelSide]) {
       for (const t of [.5,.38,.62,.26,.74]) {
-        const anchor = curvePoint(route.points,t);
+        const anchor = pointAlong(route,route.reverse ? 1-t : t);
         const [nx,ny] = route.lateral;
         const offset = Math.abs(nx)*width/2+Math.abs(ny)*LABEL_HEIGHT/2+7+distance;
         const center = add(anchor,scale(route.lateral,offset*side));
@@ -158,18 +198,21 @@ export function routeConnections(edges,nodes,nodeBox) {
     pairs.get(key).edges.push({edge,reverse});
   }
 
-  const frames = new Map(Array.from(nodes,([id,node])=>[id,frame(node,nodeBox(node))]));
+  const bodies = new Map(Array.from(nodes,([id,node])=>[id,nodeBox(node)]));
+  const frames = new Map(Array.from(nodes,([id,node])=>[id,frame(node,bodies.get(id))]));
   const routes = new Map();
   for (const {first,second,edges:links} of pairs.values()) {
-    routePair(links,frames.get(first),frames.get(second),routes);
+    const obstacles = Array.from(bodies,([id,box])=>id!==first && id!==second ? box : null).filter(Boolean);
+    routePair(links,frames.get(first),frames.get(second),routes,obstacles);
   }
 
   const tracks = [...routes.values()];
   const occupied = Array.from(nodes.values(),node=>nodeBox(node,true));
   for (const edge of edges) {
-    if (!edge.title) continue;
+    const title = longestText(edge,'title');
+    if (!title) continue;
     const route = routes.get(edge.id);
-    const {center,width,box} = placeLabel(edge,route,tracks,occupied);
+    const {center,width,box} = placeLabel(title,route,tracks,occupied);
     route.label = {center:point(center),width,height:LABEL_HEIGHT};
     route.bounds = {
       left:Math.min(route.bounds.left,box.left),top:Math.min(route.bounds.top,box.top),

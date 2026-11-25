@@ -10,6 +10,7 @@ import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
 import { exportedHTML, exportedSVG } from './export.js';
 import { readDiagramFile, writeDiagramSource } from './source.js';
 import { inspectorMarkup } from './inspector.js';
+import { FLOW_DELAY_LIMIT,itemFrame,setItemFrame } from './storyboard.js';
 
 const $ = id => document.getElementById(id);
 const itemSelector = '[data-node], [data-edge], [data-area]';
@@ -131,14 +132,14 @@ function getSelected() {
   return selection ? project[collections[selection.type]].find(item=>item.id===selection.id) : getScene();
 }
 
-function goToScene(id, { inspect = false, animate = true } = {}) {
+function goToScene(id, { inspect = false, animate = true, restart = false } = {}) {
   if (!project.scenes.some(item => item.id === id)) return;
   finishInlineLabel();
   sceneId = id;
   connectFrom = null;
   if (inspect && !presenting) selection = null;
   persist();
-  render(false, { reuse:true, animate });
+  render(false, { reuse:!restart, animate });
 }
 
 function render(keepInspector = false, diagramOptions) {
@@ -173,8 +174,12 @@ function renderDiagram({reuse = false, animate = true} = {}) {
   viewBox = { x: camera.x-boxW/2, y: camera.y-boxH/2, width: boxW, height: boxH };
   diagram.setAttribute('viewBox', [viewBox.x,viewBox.y,viewBox.width,viewBox.height].join(' '));
   const scene = sceneContents(project,sceneId);
+  const step = project.scenes.findIndex(item=>item.id===sceneId);
   if (reuse) {
-    applyScene(diagram,project.scenes.findIndex(item=>item.id===sceneId),animate && !reducedMotion);
+    for (const background of diagram.querySelectorAll('[data-canvas-background]')) {
+      for (const [key,value] of Object.entries(viewBox)) background.setAttribute(key,value);
+    }
+    applyScene(diagram,step,animate && !reducedMotion);
     for (const item of diagram.querySelectorAll(itemSelector)) {
       const id = item.dataset.node ?? item.dataset.edge ?? item.dataset.area;
       item.classList.toggle('is-selected', !presenting && (id===selection?.id || id===connectFrom));
@@ -186,6 +191,7 @@ function renderDiagram({reuse = false, animate = true} = {}) {
       selection: presenting ? null : selection,
       grid, connectFrom, editor: true, box: viewBox, allStages:true,
     });
+    applyScene(diagram,step,false,true);
     if (focused) {
       const target = focused.dataset.node ? 'data-node' : focused.dataset.edge ? 'data-edge' : 'data-area';
       const id = focused.getAttribute(target);
@@ -207,6 +213,10 @@ function renderDiagram({reuse = false, animate = true} = {}) {
   $('view-status').textContent = presenting ? getScene().title : tool === 'connect' ?
     (connectFrom ? 'Select the destination' : 'Select the starting component') : tool === 'pan' ? 'Drag to pan' :
     tool === 'area' ? 'Drag around components to group them' : getScene().title;
+  const caption = $('scene-caption');
+  const note = getScene().note ?? '';
+  if (caption.textContent!==note) caption.textContent = note;
+  caption.hidden = !note;
   const { nodes,edges,areas } = scene;
   $('legend').hidden = !edges.length;
   $('legend').innerHTML = Object.entries(flowColors).filter(([kind]) =>
@@ -235,8 +245,8 @@ function renderLayers() {
   };
   $('layers').innerHTML = [
     ...project.areas.map(area=>row(area,'area',area.title,'area',colors[area.color].ink,areaIds.has(area.id))),
-    ...project.nodes.map(node => row(node,'node',node.title,node.type,colors[node.color].ink,nodeIds.has(node.id))),
-    ...project.edges.map(edge => row(edge,'edge',edge.title || 'Connection','connect',flowColors[edge.kind],edgeIds.has(edge.id))),
+    ...project.nodes.map(node => row(node,'node',itemFrame(node,sceneId).title ?? node.title,node.type,colors[node.color].ink,nodeIds.has(node.id))),
+    ...project.edges.map(edge => row(edge,'edge',(itemFrame(edge,sceneId).title ?? edge.title) || 'Connection','connect',flowColors[edge.kind],edgeIds.has(edge.id))),
   ].join('');
 }
 
@@ -259,7 +269,7 @@ function renderScenes() {
 
 function renderInspector() {
   if (!getSelected()) selection = null;
-  inspector.innerHTML = inspectorMarkup(project,selection?.type,getSelected());
+  inspector.innerHTML = inspectorMarkup(project,selection?.type,getSelected(),getScene());
 }
 
 function updatePlayback() {
@@ -315,8 +325,7 @@ function replay() {
   stopSequence();
   playing = true;
   sequencing = true;
-  diagram.setCurrentTime?.(0);
-  goToScene(project.scenes[0].id, { inspect: presenting });
+  goToScene(project.scenes[0].id, { inspect: presenting,restart:true });
   scheduleScene();
 }
 
@@ -326,7 +335,7 @@ function setTool(name, from = null) {
   for (const button of document.querySelectorAll('[data-tool]')) {
     button.setAttribute('aria-pressed',String(button.dataset.tool===tool));
   }
-  renderDiagram();
+  renderDiagram({reuse:true});
 }
 
 function showToast(message) {
@@ -400,13 +409,6 @@ function addEdge(id) {
     setTool('connect');
     return;
   }
-  const existing = project.edges.find(edge => edge.from===connectFrom && edge.to===id);
-  if (existing) {
-    selectItem('edge', existing.id);
-    setTool('select');
-    showToast('These components are already connected.');
-    return;
-  }
   if (project.edges.length >= LIMITS.edges) { showToast('This project already has '+LIMITS.edges+' connections.'); return; }
   const edgeId = freshId();
   edit(() => {
@@ -452,6 +454,7 @@ function removeScene(id) {
   edit(() => {
     for (const object of [...project.nodes,...project.edges,...project.areas]) {
       if (object.reveal===id) object.reveal=replacement.id;
+      if (Object.hasOwn(object.frames ?? {},id)) setItemFrame(object,id,{});
     }
     project.scenes.splice(index,1);
     if (sceneId===id) sceneId = replacement.id;
@@ -488,7 +491,7 @@ function duplicateNode() {
   const original = getSelected();
   edit(() => {
     const id = freshId();
-    project.nodes.push({ ...original, id, x:original.x+42, y:original.y+55, reveal:sceneId });
+    project.nodes.push({ ...clone(original), id, x:original.x+42, y:original.y+55, reveal:sceneId });
     selection = { type:'node', id };
   });
 }
@@ -508,7 +511,7 @@ function fitDiagram(useAll = true) {
       zoom:clamp(Math.min(standardWidth/width,standardHeight/height),.01,useAll ? 2.75 : 1.2),
     };
   }
-  renderDiagram();
+  renderDiagram({reuse:true});
 }
 
 function toWorld(event) {
@@ -527,7 +530,7 @@ function zoomBy(factor,point) {
     camera.y = point.y-(point.y-camera.y)*ratio;
   }
   camera.zoom = newZoom;
-  renderDiagram();
+  renderDiagram({reuse:true});
 }
 
 diagram.addEventListener('pointerdown',event => {
@@ -606,7 +609,7 @@ diagram.addEventListener('pointermove',event => {
       item.y = Math.round(original.y+dy*scale);
     }
   }
-  renderDiagram();
+  renderDiagram({reuse:mode==='pan'});
 });
 
 function finishGesture(event,cancelled) {
@@ -624,7 +627,7 @@ function finishGesture(event,cancelled) {
     render();
   } else if (cancelled) {
     camera = previousCamera;
-    renderDiagram();
+    renderDiagram({reuse:true});
   }
 }
 diagram.addEventListener('pointerup',event => finishGesture(event,false));
@@ -647,10 +650,12 @@ function openInlineLabel(type,id,target,field = 'title') {
   const item = getSelected();
   if (!item) return;
   const width = Math.min(Math.max(bounds.width+24,164),300,stage.width-24);
-  inlineEdit = {item,field,type,id};
+  const frame = itemFrame(item,sceneId);
+  const inScene = type!=='area' && Object.hasOwn(frame,field);
+  inlineEdit = {item,field,type,id,inScene};
   labelEditor.maxLength = field==='detail' ? 48 : type==='node' ? 32 : type==='area' ? 40 : 38;
   labelEditor.setAttribute('aria-label',field==='detail' ? 'Edit subtitle' : 'Edit label');
-  labelEditor.value = item[field];
+  labelEditor.value = inScene ? frame[field] : item[field];
   labelEditor.style.width = width+'px';
   labelEditor.style.left = clamp(bounds.left-stage.left+bounds.width/2,width/2+10,stage.width-width/2-10)+'px';
   labelEditor.style.top = clamp(bounds.top-stage.top+bounds.height/2,27,stage.height-27)+'px';
@@ -661,12 +666,16 @@ function openInlineLabel(type,id,target,field = 'title') {
 
 function finishInlineLabel({commit = true, focus = false} = {}) {
   if (!inlineEdit) return;
-  const {item,field,type,id} = inlineEdit;
+  const {item,field,type,id,inScene} = inlineEdit;
   inlineEdit = null;
   const value = labelEditor.value.trim();
   labelEditor.hidden = true;
-  if (commit && value!==item[field] && (value || type==='edge' || field==='detail')) {
-    edit(() => { item[field] = value; });
+  const current = inScene ? itemFrame(item,sceneId)[field] : item[field];
+  if (commit && value!==current && (value || type==='edge' || field==='detail')) {
+    edit(() => {
+      if (inScene) setItemFrame(item,sceneId,{...itemFrame(item,sceneId),[field]:value});
+      else item[field] = value;
+    });
   }
   if (focus) diagram.querySelector('[data-'+type+'="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
 }
@@ -696,7 +705,7 @@ diagram.addEventListener('keydown',event => {
   const id = item.dataset[type];
   if (event.key==='F2' && tool==='select') {
     event.preventDefault();
-    openInlineLabel(type,id,item.querySelector('[data-canvas-field="title"]') ?? item);
+    openInlineLabel(type,id,item.querySelector('.scene-text-variant:not(.scene-text-hidden) [data-canvas-field="title"], [data-canvas-field="title"]:not(.scene-text-variant *)') ?? item);
     return;
   }
   const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
@@ -788,7 +797,7 @@ sceneList.addEventListener('click',event => {
 function updateText(target) {
   const isProject = target === $('project-title');
   const field = isProject ? 'title' : target.dataset.field;
-  if (!['title','detail'].includes(field)) return;
+  if (!['title','detail','note'].includes(field)) return;
   const item = isProject ? project : getSelected();
   if (!item) return;
   const next = target.value.trim();
@@ -798,13 +807,67 @@ function updateText(target) {
     remember();
     textEdit = target;
   }
-  item[field] = next;
+  if (field==='note' && !next) delete item.note;
+  else item[field] = next;
   persist();
   render(true);
 }
 
+function updateFrameText(target) {
+  const item = getSelected();
+  const field = target.dataset.frameField;
+  if (!item || !['title','detail'].includes(field) || target.disabled) return;
+  const frame = {...itemFrame(item,sceneId)};
+  const value = target.value.trim() || undefined;
+  if (frame[field]===value) return;
+  if (textEdit!==target) {
+    remember();
+    textEdit = target;
+  }
+  if (value===undefined) delete frame[field];
+  else frame[field] = value;
+  stopSequence();
+  setItemFrame(item,sceneId,frame);
+  inspector.querySelector('.frame-reset').hidden = !Object.keys(frame).length;
+  persist();
+  render(true);
+}
+
+function commitFrameProperty(target) {
+  const item = getSelected();
+  const field = target.dataset.frameField ?? target.dataset.frameHide;
+  if (target.dataset.frameField && ['title','detail'].includes(field)) return updateFrameText(target);
+  const frame = {...itemFrame(item,sceneId)};
+  const raw = target.value.trim();
+  let value;
+  if (target.dataset.frameHide) value = target.checked ? '' : undefined;
+  else if (field==='highlight') value = target.checked || undefined;
+  else if (field==='active') value = raw==='auto' ? undefined : raw==='true';
+  else if (field==='delay') value = raw === '' ? undefined : clamp(Math.round(Number(raw)*10)/10,0,FLOW_DELAY_LIMIT);
+  else value = raw || undefined;
+  if (frame[field]===value) return;
+  if (value===undefined) delete frame[field];
+  else frame[field] = value;
+  stopSequence();
+  edit(()=>setItemFrame(item,sceneId,frame));
+  const attribute = target.dataset.frameHide ? 'data-frame-hide' : 'data-frame-field';
+  inspector.querySelector('['+attribute+'="'+field+'"]')?.focus({preventScroll:true});
+}
+
 function commitProperty(target) {
   const field = target.dataset.field;
+  if ((target.dataset.frameField || target.dataset.frameHide) && ['node','edge'].includes(selection?.type)) return commitFrameProperty(target);
+  if (target.dataset.sceneFocus && !selection) {
+    const node = project.nodes.find(item=>item.id===target.dataset.sceneFocus);
+    if (!node) return;
+    const frame = {...itemFrame(node,sceneId)};
+    if (target.checked) frame.highlight = true;
+    else delete frame.highlight;
+    stopSequence();
+    edit(()=>setItemFrame(node,sceneId,frame));
+    inspector.querySelector('[data-scene-focus="'+CSS.escape(node.id)+'"]')?.focus({preventScroll:true});
+    return;
+  }
   if (target.dataset.areaMember && selection?.type==='area') {
     const area = getSelected();
     const id = target.dataset.areaMember;
@@ -823,9 +886,9 @@ function commitProperty(target) {
     return;
   }
   if (!field) return;
-  if (field==='title' || field==='detail') {
+  if (['title','detail','note'].includes(field)) {
     updateText(target);
-    target.value = getSelected()[field];
+    target.value = getSelected()[field] ?? '';
     return;
   }
   const item = getSelected();
@@ -857,6 +920,10 @@ inspector.addEventListener('click',event => {
   }
   if (action==='connect' && selection?.type==='node') setTool('connect',item.id);
   if (action==='delete') removeItem();
+  if (action==='clear-frame' && ['node','edge'].includes(selection?.type)) {
+    stopSequence();
+    edit(()=>setItemFrame(item,sceneId,{}));
+  }
   if (action==='duplicate') duplicateNode();
   if (action==='reverse' && selection?.type==='edge') {
     edit(() => { [item.from,item.to] = [item.to,item.from]; });
@@ -864,12 +931,16 @@ inspector.addEventListener('click',event => {
 });
 
 for (const fieldHost of [inspector,$('project-title')]) {
-  fieldHost.addEventListener('input',event => updateText(event.target));
+  fieldHost.addEventListener('input',event => {
+    if (event.target.dataset.frameField) updateFrameText(event.target);
+    else updateText(event.target);
+  });
   fieldHost.addEventListener('focusout',event => {
     const target = event.target;
     if (target===$('project-title')) target.value = project.title;
-    else if (['title','detail'].includes(target.dataset.field)) {
-      target.value = getSelected()?.[target.dataset.field] ?? target.value;
+    else if (['title','detail'].includes(target.dataset.frameField)) target.value = itemFrame(getSelected(),sceneId)[target.dataset.frameField] ?? '';
+    else if (['title','detail','note'].includes(target.dataset.field)) {
+      target.value = getSelected()?.[target.dataset.field] ?? '';
     }
     if (target===textEdit) textEdit = null;
   });
@@ -889,7 +960,7 @@ for (const element of document.querySelectorAll('[data-tool]')) {
 for (const button of document.querySelectorAll('[data-zoom]')) {
   button.addEventListener('click',() => {
     if (button.dataset.zoom==='fit') fitDiagram();
-    if (button.dataset.zoom==='reset') { camera = { x:W/2,y:H/2,zoom:1 }; renderDiagram(); }
+    if (button.dataset.zoom==='reset') { camera = { x:W/2,y:H/2,zoom:1 }; renderDiagram({reuse:true}); }
     if (button.dataset.zoom==='in') zoomBy(1.2);
     if (button.dataset.zoom==='out') zoomBy(1/1.2);
   });
@@ -1108,7 +1179,7 @@ $('export-menu').addEventListener('click',async event => {
   }
 });
 
-new ResizeObserver(()=>renderDiagram()).observe(diagram);
+new ResizeObserver(()=>renderDiagram({reuse:true})).observe(diagram);
 render();
 if (diagramLoadFailed) showToast('This diagram could not be opened. Check the link and try again.');
 if (diagramId || (!project.nodes.length && project.areas.length) || project.nodes.some(node=>node.x<0 || node.x>W || node.y<0 || node.y>H)) fitDiagram(false);

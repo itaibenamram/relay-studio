@@ -1,4 +1,5 @@
 import { colors, components, flowColors } from './catalog.js';
+import { normalizeFrames, SCENE_NOTE_LIMIT } from './storyboard.js';
 
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 
@@ -13,24 +14,24 @@ export function exampleProject() {
   return {
     version: 1, title: 'Order processing',
     scenes: [
-      { id: 'request', title: 'Send request', duration: 3 },
-      { id: 'persist', title: 'Save order', duration: 3 },
-      { id: 'publish', title: 'Publish event', duration: 4 },
-      { id: 'full', title: 'Full flow', duration: 6 },
+      { id: 'request', title: 'Send request', duration: 3, note:'The browser submits a cart to the checkout API.' },
+      { id: 'persist', title: 'Save order', duration: 3, note:'Checkout saves the order before confirming it.' },
+      { id: 'publish', title: 'Publish event', duration: 4, note:'Checkout publishes an event so fulfillment can run asynchronously.' },
+      { id: 'full', title: 'Fulfill order', duration: 6, note:'The worker takes the order from the queue and starts fulfillment.' },
     ],
     nodes: [
-      { id: 'client', type: 'computer', title: 'Web client', detail: 'Browser', color: 'blue', x: 148, y: 277, size: 100, reveal: 'request' },
-      { id: 'gateway', type: 'server', title: 'Checkout API', detail: 'HTTP service', color: 'violet', x: 414, y: 246, size: 100, reveal: 'request' },
-      { id: 'store', type: 'database', title: 'Order store', detail: 'PostgreSQL', color: 'mint', x: 690, y: 145, size: 100, reveal: 'persist' },
+      { id: 'client', type: 'computer', title: 'Web client', detail: 'Browser', color: 'blue', x: 148, y: 277, size: 100, reveal: 'request', frames:{request:{detail:'Submitting cart',highlight:true}} },
+      { id: 'gateway', type: 'server', title: 'Checkout API', detail: 'HTTP service', color: 'violet', x: 414, y: 246, size: 100, reveal: 'request', frames:{persist:{detail:'Saving order'},publish:{detail:'Order accepted'}} },
+      { id: 'store', type: 'database', title: 'Order store', detail: 'PostgreSQL', color: 'mint', x: 690, y: 145, size: 100, reveal: 'persist', frames:{persist:{detail:'Order #1042 saved'}} },
       { id: 'queue', type: 'queue', title: 'Event queue', detail: 'Message broker', color: 'amber', x: 675, y: 343, size: 100, reveal: 'publish' },
-      { id: 'worker', type: 'worker', title: 'Fulfillment', detail: 'Background worker', color: 'pink', x: 903, y: 467, size: 100, reveal: 'full' },
+      { id: 'worker', type: 'worker', title: 'Fulfillment', detail: 'Background worker', color: 'pink', x: 903, y: 467, size: 100, reveal: 'full', frames:{full:{detail:'Picking order #1042'}} },
     ],
     areas: [],
     edges: [
-      { id: 'submit', from: 'client', to: 'gateway', title: 'POST /orders', kind: 'request', motion: 'flow', route: 'angled', reveal: 'request' },
-      { id: 'write', from: 'gateway', to: 'store', title: 'write order', kind: 'request', motion: 'flow', route: 'straight', reveal: 'persist' },
-      { id: 'order-event', from: 'gateway', to: 'queue', title: 'order.created', kind: 'event', motion: 'flow', route: 'straight', reveal: 'publish' },
-      { id: 'consume', from: 'queue', to: 'worker', title: 'consume', kind: 'event', motion: 'flow', route: 'straight', reveal: 'full' },
+      { id: 'submit', from: 'client', to: 'gateway', title: 'POST /orders', kind: 'request', motion: 'flow', route: 'angled', reveal: 'request', frames:{request:{active:true}} },
+      { id: 'write', from: 'gateway', to: 'store', title: 'write order', kind: 'request', motion: 'flow', route: 'straight', reveal: 'persist', frames:{persist:{active:true,title:'Save order #1042'}} },
+      { id: 'order-event', from: 'gateway', to: 'queue', title: 'order.created', kind: 'event', motion: 'flow', route: 'straight', reveal: 'publish', frames:{publish:{active:true}} },
+      { id: 'consume', from: 'queue', to: 'worker', title: 'consume', kind: 'event', motion: 'flow', route: 'straight', reveal: 'full', frames:{full:{active:true,delay:.4}} },
     ],
   };
 }
@@ -55,7 +56,10 @@ export function validateProject(data) {
   };
   const text = (value,max,defaultValue='') => (typeof value==='string' ? value.trim().slice(0,max) : '') || defaultValue;
   const num = (value,min,max,defaultValue) => typeof value==='number' && Number.isFinite(value) ? clamp(Math.round(value),min,max) : defaultValue;
-  const scenes = data.scenes.map(item => ({ id:id(item?.id),title:text(item.title,32,'Scene'),duration:num(item.duration,1,60,4) }));
+  const scenes = data.scenes.map(item => {
+    const note = text(item?.note,SCENE_NOTE_LIMIT);
+    return {id:id(item?.id),title:text(item.title,32,'Scene'),duration:num(item.duration,1,60,4),...(note ? {note} : {})};
+  });
   const sceneIds = new Set(scenes.map(item=>item.id));
   const reveal = value => sceneIds.has(value) ? value : scenes[0].id;
   const nodes = data.nodes.map(item => {
@@ -65,6 +69,7 @@ export function validateProject(data) {
       color:Object.hasOwn(colors,item.color) ? item.color : components[type].color,
       size:num(item.size,MIN_SCALE,MAX_SCALE,100),
       x:num(item.x,-50_000,50_000,W/2), y:num(item.y,-50_000,50_000,H/2), reveal:reveal(item.reveal),
+      ...normalizeFrames(item.frames,'node',sceneIds),
     };
   });
   const nodeIds = new Set(nodes.map(node=>node.id));
@@ -74,6 +79,7 @@ export function validateProject(data) {
       id:id(item.id), from:item.from, to:item.to, title:text(item.title,38),
       kind:Object.hasOwn(flowColors,item.kind) ? item.kind : 'request', motion:item.motion==='off' ? 'off' : 'flow',
       route:item.route==='straight' ? 'straight' : 'angled', reveal:reveal(item.reveal),
+      ...normalizeFrames(item.frames,'edge',sceneIds),
     };
   });
   const areas = (data.areas ?? []).map(item => {

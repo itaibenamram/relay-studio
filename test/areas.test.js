@@ -62,7 +62,7 @@ test('areas reveal over time, render behind objects, and survive both vector and
   assert.equal(sceneContents(project,'persist').areas.length,1);
   const canvas = drawDiagram(project,'request',{editor:true,allStages:true});
   assert.match(canvas,/class="diagram-area scene-hidden"[^>]*data-reveal-step="1"[^>]*tabindex="-1"/);
-  assert.ok(canvas.indexOf('<g class="diagram-area')<canvas.indexOf('<g class="edge"'));
+  assert.ok(canvas.indexOf('<g class="diagram-area')<canvas.indexOf('<g class="edge'));
   assert.doesNotMatch(exportedSVG(project,'request'),/Work &amp; &lt;Review&gt;/);
   assert.match(exportedSVG(project,'persist'),/Work &amp; &lt;Review&gt;/);
   assert.match(exportedHTML(project),/Work &amp; &lt;Review&gt;/);

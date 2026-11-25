@@ -10,6 +10,12 @@ Select a component and drag a corner to resize it proportionally. The opposite c
 
 The original SVG components share a 3D projection in `web/geometry.js`. It produces tangent curves for the top face, front rim, and outer silhouette. The renderer paints the wall and face first, then applies a single outside stroke. Surface fills separate planes and shadows stay close to the ground plane.
 
+## Direct the storyboard
+
+Select a scene to enter a short **Scene note** or choose **Focus components**. Select a component or connection and use **This scene** to override its label or subtitle, change the message on a connection, or control which links animate and when their packets start. The regular Inspector fields set the defaults across scenes.
+
+Scenes use 1-based steps in Relay source and MCP. Set a node's `frames` to `[{"step":2,"subtitle":"Order saved","highlight":true}]` or an edge's `frames` to `[{"step":2,"label":"Order #1042","active":true,"delay":0.4}]`. Each entry applies only to its step. A scene caption uses `"sceneNotes":[{"step":2,"text":"Checkout saves the order before confirming it."}]`. Earlier connections stay visible. Newly introduced links animate by default, and marking a connection **Active** puts its endpoints and packets in focus for that scene.
+
 ## Group components in an area
 
 Select **Draw area** or press **A**, then drag around the components you want to group. Drag on empty space to create a standalone area. Use the Inspector to name the area, assign a color, edit its members, and choose when it appears in the storyboard. Member areas fit their components automatically and can be moved by dragging the dashed border. Removing an area leaves its components on the canvas.
@@ -68,7 +74,8 @@ Open http://localhost:4173. The local preview stores generated projects in memor
 
 - `web/project.js` owns project limits, JSON normalization, and storyboard visibility. Version 1 files without areas normalize to an empty area list.
 - `web/catalog.js` defines the component and color catalog used by the editor and MCP. `web/geometry.js` and `web/areas.js` define the projection and area footprints.
-- `web/connections.js` assigns connection lanes and places labels for the whole storyboard. The canvas and exports use the same routes.
+- `web/connections.js` routes around components when space permits, separates parallel links, and places labels for the whole storyboard.
+- `web/storyboard.js` owns per-scene overrides, focus, and packet timing. The editor and standalone HTML player share scene playback.
 - `web/diagram.js` renders the shared canvas, and `web/export.js` packages it for downloads. `web/inspector.js` renders editor controls. `web/app.js` owns interaction state and undo.
 - `web/source.js` owns the versioned source format, validation, layout, and round-trip serialization. The editor and the Worker use the same compiler.
 - `worker/authoring.js` adapts the source contract to the MCP tool. `worker/index.js` handles MCP transport and storage.

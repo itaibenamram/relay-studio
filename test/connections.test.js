@@ -28,12 +28,8 @@ function layout(project) {
 }
 
 function midpoint(path) {
-  const [a,b,c,d] = path.slice(1).split(/[CL ]/).map(Number).reduce((pairs,value,i)=>{
-    if (i%2) pairs.at(-1).push(value);
-    else pairs.push([value]);
-    return pairs;
-  },[]);
-  return a.map((value,i)=>(value+3*b[i]+3*c[i]+d[i])/8);
+  const [first,second] = Array.from(path.matchAll(/Q[-.\d]+ [-.\d]+ ([-.\d]+) ([-.\d]+)/g),match=>match.slice(1).map(Number));
+  return first.map((value,i)=>(value+second[i])/2);
 }
 
 test('parallel MCP calls and opposing signals have distinct paths and correctly directed arrows',()=>{
@@ -66,7 +62,21 @@ test('a lone straight edge stays straight and a single angled edge curves',()=>{
   const project = inventoryProject();
   const [edge] = project.edges;
   project.edges = [edge];
-  assert.match(layout(project).get(edge.id).path,/^M[^C]+L/);
+  assert.match(layout(project).get(edge.id).path,/^M[^LQ]+L[^LQ]+$/);
   edge.route = 'angled';
-  assert.match(layout(project).get(edge.id).path,/^M[^L]+C/);
+  assert.match(layout(project).get(edge.id).path,/^M[^L]+L[^Q]+Q/);
+});
+
+test('a direct link detours around another component when there is room',()=>{
+  const project = inventoryProject();
+  const [client,server,stock] = project.nodes;
+  Object.assign(client,{x:100,y:350});
+  Object.assign(server,{x:800,y:350});
+  Object.assign(stock,{x:450,y:350});
+  project.edges = [project.edges[0]];
+  const {path} = layout(project).get(project.edges[0].id);
+  assert.match(path,/Q/);
+  const [,y] = midpoint(path);
+  const {top,bottom} = nodeBox(stock);
+  assert.ok(y<top-5 || y>bottom+5);
 });

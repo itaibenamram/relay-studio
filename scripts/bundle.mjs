@@ -13,6 +13,7 @@ const assets = {
   '/source.js': ['source.js','text/javascript'],
   '/project.js': ['project.js','text/javascript'],
   '/geometry.js': ['geometry.js','text/javascript'],
+  '/storyboard.js': ['storyboard.js','text/javascript'],
   '/connections.js': ['connections.js','text/javascript'],
   '/diagram.js': ['diagram.js','text/javascript'],
   '/relay.svg': ['relay.svg','image/svg+xml'],

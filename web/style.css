@@ -244,3 +244,16 @@ body.presenting .area-hit { pointer-events: none; }
 .area-member { display: flex; gap: 6px; align-items: center; padding: 5px 3px; font-size: 13px; }
 .area-member input { accent-color: var(--purple); flex: none; }
 .area-member span { min-width: 0; overflow-wrap: anywhere; }
+
+.frame-settings { border: 1px solid #e8dff5; border-radius: 9px; background: #f8f5fe; padding: 10px; margin: 15px 0 12px; min-width: 0; display: grid; gap: 8px; }
+.frame-settings legend { padding: 0 4px; color: #523c85; font-size: 13px; font-weight: 700; }
+.frame-settings .frame-scene { margin: 0 0 1px; color: #65577a; font-size: 12px; }
+.frame-settings label { display: grid; gap: 4px; color: #493c5c; font-size: 13px; }
+.frame-settings input, .frame-settings select { width: 100%; min-width: 0; }
+.frame-settings .frame-toggle { display: flex; gap: 7px; align-items: center; }
+.frame-settings .frame-toggle input { width: 15px; height: 15px; accent-color: #7254ce; }
+.frame-reset { justify-self: start; min-height: 30px; font-size: 12px; }
+.scene-note-input { width: 100%; resize: vertical; min-height: 70px; }
+.scene-caption { position: absolute; left: 50%; bottom: 55px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px);
+  margin: 0; padding: 7px 13px; border: 1px solid #e4d9f0; border-radius: 9px; background: #fffcffef;
+  color: #433550; font-size: clamp(13px,1.4vw,15px); line-height: 1.4; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
