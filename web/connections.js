@@ -70,7 +70,33 @@ function pointAlong({samples,stops,distance},fraction) {
   return mix(samples[next-1],samples[next],(at-stops[next-1])/(stops[next]-stops[next-1]));
 }
 
-function routePair(edges,first,second,routes,obstacles) {
+// Each response can share one reverse request's track. Extra requests keep their own lanes.
+export function pairResponses(edges) {
+  const available = new Map();
+  for (const edge of edges) {
+    if (edge.kind!=='request') continue;
+    const key = JSON.stringify([edge.from,edge.to]);
+    if (!available.has(key)) available.set(key,[]);
+    available.get(key).push(edge);
+  }
+  const peers = new Map();
+  for (const edge of edges) {
+    if (edge.kind!=='response') continue;
+    const request = available.get(JSON.stringify([edge.to,edge.from]))?.shift();
+    if (!request) continue;
+    peers.set(request.id,edge);
+    peers.set(edge.id,request);
+  }
+  return peers;
+}
+
+function destinationHit(route) {
+  const middle = pointAlong(route,.5);
+  const points = route.samples.filter((_,index)=>route.stops[index]>route.distance/2);
+  return 'M'+point(middle)+points.map(sample=>'L'+point(sample)).join('');
+}
+
+function routePair(edges,first,second,routes,obstacles,peers) {
   const delta = subtract(second.center,first.center);
   const forward = length(delta)>0 ? unit(delta) : [1,0];
   const lateral = normal(forward);
@@ -139,7 +165,14 @@ function routePair(edges,first,second,routes,obstacles) {
   edges.forEach(({edge,reverse},index)=>{
     const {points,labelSide} = chosen[index];
     const route = roundedTrack(reverse ? points.slice().reverse() : points);
-    routes.set(edge.id,{...route,lateral,labelSide,reverse});
+    const peer = peers.get(edge.id);
+    routes.set(edge.id,{...route,lateral,labelSide,reverse,...(peer ? {peer,hit:destinationHit(route)} : {})});
+    if (peer) {
+      const returning = roundedTrack(reverse ? points : points.slice().reverse());
+      routes.set(peer.id,{
+        ...returning,lateral,labelSide:-labelSide,reverse:!reverse,peer:edge,hit:destinationHit(returning),
+      });
+    }
   });
 }
 
@@ -190,7 +223,9 @@ function placeLabel(title,route,tracks,occupied) {
 // Layout the entire graph once so lanes and labels stay put as the storyboard reveals them.
 export function routeConnections(edges,nodes,nodeBox) {
   const pairs = new Map();
+  const peers = pairResponses(edges);
   for (const edge of edges) {
+    if (edge.kind==='response' && peers.has(edge.id)) continue;
     const reverse = edge.from>edge.to;
     const [first,second] = reverse ? [edge.to,edge.from] : [edge.from,edge.to];
     const key = JSON.stringify([first,second]);
@@ -203,7 +238,7 @@ export function routeConnections(edges,nodes,nodeBox) {
   const routes = new Map();
   for (const {first,second,edges:links} of pairs.values()) {
     const obstacles = Array.from(bodies,([id,box])=>id!==first && id!==second ? box : null).filter(Boolean);
-    routePair(links,frames.get(first),frames.get(second),routes,obstacles);
+    routePair(links,frames.get(first),frames.get(second),routes,obstacles,peers);
   }
 
   const tracks = [...routes.values()];
@@ -221,5 +256,5 @@ export function routeConnections(edges,nodes,nodeBox) {
     occupied.push(box);
   }
 
-  return new Map(Array.from(routes,([id,{path,end,angle,distance,label,bounds}])=>[id,{path,end,angle,distance,label,bounds}]));
+  return new Map(Array.from(routes,([id,{path,end,angle,distance,label,bounds,peer,hit}])=>[id,{path,end,angle,distance,label,bounds,peer,hit}]));
 }

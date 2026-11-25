@@ -43,7 +43,8 @@ function plate(geometry, top, wall, stroke = 1.8, outline = '#474052') {
     <path d="${geometry.top}" fill="${top}" stroke="none"/>
     <path d="${geometry.frontRim}" fill="none" stroke="#786f87" stroke-opacity=".35" stroke-width="1"/>
     <path d="${geometry.frontRim}" transform="translate(0 -1)" fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="1"/>
-    <path d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"/>`;
+    <path class="component-outline" d="${geometry.outline}" fill="none" stroke="${outline}" stroke-width="${stroke}"
+      style="--outline-width:${stroke}px"/>`;
 }
 
 const tileBase = {halfU:42,halfV:42,radius:11,topZ:15};
@@ -73,7 +74,7 @@ function computer(c) {
     <g stroke-linejoin="round">
       <g transform="${screenPlane}">
         <rect x="-3.3" y="-1.2" width="62" height="44" rx="3.1" fill="#5a5362" stroke="#332e3a" stroke-width="1.8"/>
-        <rect width="62" height="44" rx="3.1" fill="#3d3744" stroke="#332e3a" stroke-width="1.7"/>
+        <rect class="component-outline" width="62" height="44" rx="3.1" fill="#3d3744" stroke="#332e3a" stroke-width="1.7" style="--outline-width:1.7px"/>
         <path d="M2.4 38V4.5q0-2 2-2H57" stroke="#8c8392" stroke-width=".8" fill="none"/>
         <rect x="4" y="4.5" width="54" height="34" rx="1.5" fill="#fbf9fd" stroke="none"/>
         <path d="M5 10h52V7q0-1-1-1H6q-1 0-1 1Z" fill="#ebe7f0" stroke="none"/>
@@ -96,10 +97,10 @@ function computer(c) {
 }
 
 function database(c) {
-  return '<path d="M-48-45v66c0 13 21.5 23.5 48 23.5S48 34 48 21v-66" fill="' + c.cylinder + '"/>' +
+  return '<path class="component-outline" d="M-48-45v66c0 13 21.5 23.5 48 23.5S48 34 48 21v-66" fill="' + c.cylinder + '"/>' +
     '<path d="M32-25v55q9-5 13-11v-54Z" fill="#554265" opacity=".1" stroke="none"/>' +
     '<path d="M-48-11C-48 2-26 12 0 12S48 2 48-11M-48 12c0 13 22 23 48 23s48-10 48-23" stroke="' + c.ink + '" stroke-opacity=".5" fill="none"/>' +
-    '<ellipse cy="-45" rx="48" ry="23" fill="' + c.top + '"/><path d="M-40-41Q0-15 40-41" stroke="#fff" opacity=".7" fill="none"/>' +
+    '<ellipse class="component-outline" cy="-45" rx="48" ry="23" fill="' + c.top + '"/><path d="M-40-41Q0-15 40-41" stroke="#fff" opacity=".7" fill="none"/>' +
     '<path d="M-34-22v42M-29-20v44" stroke="#fff" opacity=".27" fill="none"/>' +
     '<circle cx="28" cy="1" r="2" fill="#f8fffa" stroke="none"/><circle cx="28" cy="25" r="2" fill="#f8fffa" stroke="none"/>';
 }
@@ -318,33 +319,14 @@ function textVariants(item,frames,step,allStages,markup,fallback = '') {
   }).join('');
 }
 
-function itemAttrs(item,frames,revealStep,activeStep,options,context,type,ariaName) {
+function itemAttrs(item,frames,revealStep,activeStep,options,context,type,ariaName,extraClass = '') {
   const hidden = revealStep>activeStep;
   const editor = options.editor ?
     ' data-'+type+'="'+esc(item.id)+'" tabindex="'+(hidden ? -1 : 0)+'" role="button" aria-label="'+esc(ariaName)+'"' : '';
   const emphasis = options.allStages ? ' data-emphasis="'+frames.map(frame=>frame.emphasis).join('')+'"' : '';
   const selected = options.selection?.id===item.id ? ' is-selected' : '';
-  return `class="${type}${hidden ? ' scene-hidden' : ''}${emphasisClass(frames[activeStep].emphasis)}${selected}"${editor}
+  return `class="${type}${hidden ? ' scene-hidden' : ''}${emphasisClass(frames[activeStep].emphasis)}${selected}${extraClass}"${editor}
     data-reveal-step="${revealStep}"${hidden ? ' aria-hidden="true"' : ''}${emphasis}${context}`;
-}
-
-function focusMarkup(type,animated) {
-  const gap = 7;
-  let shape;
-  if (type==='database') {
-    // The cylinder's front rim is centered at (0,21), with a 48 by 23.5 radius.
-    shape = `<ellipse cy="21" rx="${48+gap}" ry="${23.5+gap*.48}"/>`;
-  } else {
-    const {halfU,halfV,radius,topZ} = tileBase;
-    const {top} = roundedTile({
-      halfU:halfU+gap,halfV:halfV+gap,radius:radius+gap,topZ:topZ-tileDepth[type],depth:0,
-    });
-    shape = `<path d="${top}"/>`;
-  }
-  return `<g class="node-focus" fill="none" stroke="#429b84" stroke-width="1.9" pointer-events="none" aria-hidden="true">
-    <g stroke-opacity=".72">${shape}</g>
-    ${animated ? `<g class="node-focus-wave" stroke-width="2.4">${shape}</g>` : ''}
-  </g>`;
 }
 
 function nodeMarkup(node,frames,revealStep,activeStep,options) {
@@ -361,26 +343,30 @@ function nodeMarkup(node,frames,revealStep,activeStep,options) {
   const attrs = itemAttrs(node,frames,revealStep,activeStep,options,'','node',frames[activeStep].title ?? node.title);
   return `<g ${attrs} transform="translate(${node.x} ${node.y}) scale(${node.size/100})"><g class="node-visual">
     ${glow(4,y2-12,(x2-x1)*.45,10)}
-    ${frames.some(frame=>frame.emphasis===2) ? focusMarkup(node.type,options.allStages) : ''}
     <rect class="node-hit" x="${x1-5}" y="${y1-5}" width="${x2-x1+10}" height="${labelY-y1+33}" rx="8" fill="transparent"/>
     ${drawing(node.type,node.color)}${captions}</g></g>`;
 }
 
 const edgeInk = {request:'#6e53a9',response:'#307664',event:'#9a5936'};
 
-function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,options) {
-  const {path,end,angle,distance,label} = route;
+function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,peerStep,options) {
+  const {path,end,angle,distance,label,peer,hit} = route;
   const ink = edgeInk[edge.kind];
   const shown = frames[activeStep];
   const fallback = from.title+' to '+to.title;
   const canAnimate = options.allStages && frames.some(frame=>frame.flow!==null);
-  const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,canAnimate ?
-    ' data-flow-steps="'+frames.map(frame=>frame.flow ?? '').join(',')+'"' : '', 'edge',(shown.title ?? edge.title) || fallback);
-  const duration = Math.max(.96,Math.min(4.2,distance/108));
+  const flow = canAnimate ? ' data-flow-steps="'+frames.map(frame=>frame.flow ?? '').join(',')+'"' : '';
+  const share = peer && options.allStages ? ' data-peer-reveal="'+peerStep+'"' : '';
+  const peerVisible = peerStep<=activeStep ? ' edge-peer-visible' : '';
+  const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,flow+share,'edge',(shown.title ?? edge.title) || fallback,peerVisible);
+  const response = peer && edge.kind==='response';
+  const duration = Math.max(.96,Math.min(4.2,distance/108))*(response ? 1.09 : 1);
   const count = distance>100 ? 2 : 1;
   const packets = canAnimate ? `<g class="edge-traffic packet-hidden" pointer-events="none" aria-hidden="true">${
-    Array.from({length:count},(_,index)=>`<g class="edge-packet" data-offset="${(duration*index/count).toFixed(2)}" opacity="0">
-      <circle r="4.7" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.5"/>
+    Array.from({length:count},(_,index)=>`<g class="edge-packet" data-offset="${(duration*index/count+(response ? .21 : 0)).toFixed(2)}" opacity="0">
+      ${response ?
+        `<circle r="4.8" fill="#fff" stroke="${edgeInk.response}" stroke-width="2.1"/>` :
+        `<circle r="4.7" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.5"/>`}
       <animateMotion dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite" calcMode="paced" path="${path}"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.10;.85;1"
         dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite"/>
@@ -393,30 +379,56 @@ function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,options) {
         fill="#fffcff" stroke="${ink}" stroke-opacity=".28"/>
       <text text-anchor="middle" y="4.25" fill="#3d304c" font-size="12.5" font-weight="600">${esc(title)}</text></g>`;
   },fallback);
+  const target = peer ?
+    `<path class="edge-hit-half" d="${hit}" fill="none" stroke="transparent" stroke-width="16"/>
+    <path class="edge-hit-solo" d="${path}" fill="none" stroke="transparent" stroke-width="16"/>` :
+    `<path d="${path}" fill="none" stroke="transparent" stroke-width="16"/>`;
   return `<g ${attrs}>
-    <path d="${path}" fill="none" stroke="transparent" stroke-width="16"/>
-    <path class="edge-halo" d="${path}" fill="none" stroke="#fffcff" stroke-opacity=".92" stroke-width="5.4"
-      stroke-linecap="round" pointer-events="none"/>
-    <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"
-      ${edge.kind==='event' ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>
+    ${target}
+    ${peer ? '' : edgeTrack(path,ink,edge.kind==='event')}
     <path class="edge-arrow" d="M-9.2-4.6 1 0-9.2 4.6Z" transform="translate(${end}) rotate(${angle})" fill="${ink}"
       pointer-events="none"/>${packets}${caption}</g>`;
 }
 
+function edgeTrack(path,ink,dashed = false) {
+  return `<path class="edge-halo" d="${path}" fill="none" stroke="#fffcff" stroke-opacity=".92" stroke-width="5.4"
+    stroke-linecap="round" pointer-events="none"/>
+    <path class="edge-line" d="${path}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"
+      ${dashed ? 'stroke-dasharray="6 5"' : ''} pointer-events="none"/>`;
+}
+
+function sharedTrack(edge,route,presentation,active) {
+  const {peer,path} = route;
+  const reveal = Math.min(presentation.edgeStep(edge),presentation.edgeStep(peer));
+  const left = presentation.edges.get(edge.id);
+  const right = presentation.edges.get(peer.id);
+  const emphasis = left.map((frame,index)=>{
+    const pair = [frame.emphasis,right[index].emphasis];
+    if (pair.includes(2)) return 2;
+    return pair.includes(0) ? 0 : 1;
+  });
+  const hidden = active<reveal ? ' scene-hidden' : '';
+  return `<g class="shared-track${hidden}${emphasisClass(emphasis[active])}"
+    data-reveal-step="${reveal}" data-emphasis="${emphasis.join('')}">
+    ${edgeTrack(path,'#695f71')}</g>`;
+}
+
 const diagramMotion = `
-  .diagram-area,.edge,.node{opacity:1;transition:opacity 320ms ease}
+  .diagram-area,.edge,.shared-track,.node{opacity:1;transition:opacity 320ms ease}
   .node-visual{transition:transform 380ms cubic-bezier(.2,.7,.2,1)}
-  .node-focus{opacity:0;transition:opacity 300ms ease}
-  .scene-focused .node-focus{opacity:1}
-  .node-focus-wave{opacity:0;transform-box:fill-box;transform-origin:center}
-  .scene-focused:not(.scene-hidden) .node-focus-wave{animation:relay-focus-wave 2.8s cubic-bezier(.22,.61,.36,1) infinite}
-  .motion-paused .node-focus-wave{animation-play-state:paused}
-  @keyframes relay-focus-wave{
-    0%{opacity:.5;transform:scale(1)}
-    78%,100%{opacity:0;transform:scale(1.15)}
+  .component-outline{transition:stroke-width 240ms ease}
+  .scene-focused .component-outline{stroke-width:calc(var(--outline-width,1.85px) + .65px)}
+  .node[data-emphasis]:not(.scene-hidden).scene-focused .component-outline{animation:relay-outline-pulse 2.7s ease-in-out infinite}
+  .motion-paused .component-outline{animation-play-state:paused}
+  @keyframes relay-outline-pulse{
+    0%,100%{stroke-width:calc(var(--outline-width,1.85px) + .35px)}
+    50%{stroke-width:calc(var(--outline-width,1.85px) + 1.5px)}
   }
   .node.scene-muted{opacity:.52}
-  .edge.scene-muted{opacity:.34}
+  .edge.scene-muted,.shared-track.scene-muted{opacity:.34}
+  .edge-hit-half{display:none}
+  .edge-peer-visible .edge-hit-half{display:inline}
+  .edge-peer-visible .edge-hit-solo{display:none}
   .scene-muted.is-selected{opacity:.9}
   .edge-line{transition:stroke-width 300ms ease}
   .scene-focused .edge-line{stroke-width:2.9}
@@ -427,7 +439,7 @@ const diagramMotion = `
   .scene-hidden .area-hit,.scene-hidden [data-canvas-field],.scene-text-hidden [data-canvas-field]{pointer-events:none}
   .packet-hidden{visibility:hidden}
   .instant-scene *{transition:none!important}
-  @media(prefers-reduced-motion:reduce){.edge-traffic,.node-focus-wave{display:none}.diagram-area,.edge,.node,.node-visual,.node-focus,.edge-line,.scene-text-variant{transition:none}}
+  @media(prefers-reduced-motion:reduce){.edge-traffic{display:none}.node .component-outline{animation:none!important}.diagram-area,.edge,.shared-track,.node,.node-visual,.edge-line,.component-outline,.scene-text-variant{transition:none}}
   .diagram-area.is-selected .area-boundary{stroke-width:2.5;stroke-opacity:1}
   .is-selected .edge-line{stroke:#8055e1;stroke-width:3}.is-selected .edge-arrow{fill:#8055e1}
 `;
@@ -440,6 +452,11 @@ export function drawDiagram(project, sceneId, options = {}) {
     sceneContents(project,sceneId);
   const routes = routeConnections(project.edges,allNodes,nodeBox);
   const presentation = scenePresentation(project,reveal);
+  const included = new Set(edges.map(edge=>edge.id));
+  const sharedTracks = edges.filter(edge=>{
+    const {peer} = routes.get(edge.id);
+    return peer && (edge.kind==='request' || !included.has(peer.id));
+  });
   const areaShapes = areas.map(area=>({area, geometry:areaGeometry(area,allNodes,nodeBox)}));
   areaShapes.sort((a,b)=>b.geometry.width*b.geometry.depth-a.geometry.width*a.geometry.depth);
   const { x,y,width,height } = options.box ?? { x:0,y:0,width:W,height:H };
@@ -453,10 +470,13 @@ export function drawDiagram(project, sceneId, options = {}) {
     `<rect data-canvas-background="" x="${x}" y="${y}" width="${width}" height="${height}" fill="url(#wash)" pointer-events="none"/>` +
     '<g font-family="ui-monospace, SFMono-Regular, Consolas, monospace">' +
     areaShapes.map(({area,geometry})=>areaMarkup(area,geometry,reveal(area),active,options)).join('') +
+    sharedTracks.map(edge=>sharedTrack(edge,routes.get(edge.id),presentation,active)).join('') +
     edges.map(edge => {
       const from = byId.get(edge.from);
       const to = byId.get(edge.to);
-      return edgeMarkup(edge,routes.get(edge.id),presentation.edges.get(edge.id),from,to,presentation.edgeStep(edge),active,options);
+      const route = routes.get(edge.id);
+      const peerStep = route.peer ? presentation.edgeStep(route.peer) : Infinity;
+      return edgeMarkup(edge,route,presentation.edges.get(edge.id),from,to,presentation.edgeStep(edge),active,peerStep,options);
     }).join('') +
     nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,presentation.nodes.get(node.id),reveal(node),active,options)).join('') +
     '</g>' + (options.editor ? '<g id="selection-overlay"></g>' : '');

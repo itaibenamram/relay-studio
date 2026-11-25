@@ -2,7 +2,7 @@ import { components, colors, icon, esc } from './catalog.js';
 import {
   MIN_SCALE, MAX_SCALE, AREA_MIN_SIZE, AREA_MAX_SIZE, AREA_MIN_PADDING, AREA_MAX_PADDING,
 } from './project.js';
-import { FLOW_DELAY_LIMIT,itemFrame,SCENE_NOTE_LIMIT } from './storyboard.js';
+import { FLOW_DELAY_LIMIT,componentState,itemFrame,SCENE_NOTE_LIMIT } from './storyboard.js';
 
 function field(label, name, value, placeholder = '', max = 42) {
   return '<label>' + label + '<input class="pane-input" data-field="' + name + '" value="' + esc(value) +
@@ -55,6 +55,16 @@ function areaInspector(area,nodes,revealOptions) {
     '</div>' + actions([['delete','Remove area','trash']]);
 }
 
+const activityOptions = [
+  ['auto','Automatic'],['highlighted','Highlighted'],['active','Active'],['inactive','Inactive'],
+];
+
+function activitySelect(frame,attribute) {
+  const current = componentState(frame);
+  return `<select class="pane-input" ${attribute}>${activityOptions.map(([value,label])=>
+    `<option value="${value}"${current===value ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
+}
+
 function frameControls(type,item,scene) {
   const frame = itemFrame(item,scene.id);
   const node = type==='node';
@@ -66,11 +76,11 @@ function frameControls(type,item,scene) {
   return `<fieldset class="frame-settings"><legend>This scene</legend><p class="frame-scene">${esc(scene.title)}</p>
     ${override(node ? 'Scene label' : 'Scene message','title',item.title,node ? 32 : 38,!node)}
     ${node ? override('Scene subtitle','detail',item.detail,48,true)+hideText('Hide subtitle','detail')+
-      `<label class="frame-toggle"><input type="checkbox" data-frame-field="highlight"${frame.highlight ? ' checked' : ''}>Highlight this component</label>` :
-      hideText('Hide message','title')+`<label>Flow in this scene<select class="pane-input" data-frame-field="active">
+      `<label>Component activity${activitySelect(frame,'data-frame-field="state"')}</label>` :
+      hideText('Hide message','title')+`<label>Connector activity<select class="pane-input" data-frame-field="active">
         <option value="auto"${frame.active===undefined ? ' selected' : ''}>Automatic</option>
         <option value="true"${frame.active===true ? ' selected' : ''}>Active</option>
-        <option value="false"${frame.active===false ? ' selected' : ''}>Quiet</option>
+        <option value="false"${frame.active===false ? ' selected' : ''}>Inactive</option>
       </select></label>
       <label>Packet delay (seconds)<input type="number" class="pane-input" data-frame-field="delay" min="0"
         max="${FLOW_DELAY_LIMIT}" step="0.1" placeholder="0" value="${frame.delay ?? ''}"></label>`}
@@ -82,9 +92,10 @@ function sceneFocus(project,scene,index) {
   const indexes = new Map(project.scenes.map((frame,step)=>[frame.id,step]));
   const nodes = project.nodes.filter(node=>(indexes.get(node.reveal) ?? 0)<=index);
   if (!nodes.length) return '';
-  return '<div class="inspector-section"><h3>Focus components</h3><div class="area-members">'+nodes.map(node=>
-    `<label class="area-member"><input type="checkbox" data-scene-focus="${esc(node.id)}"${itemFrame(node,scene.id).highlight ? ' checked' : ''}>
-    <span>${esc(itemFrame(node,scene.id).title ?? node.title)}</span></label>`).join('')+'</div></div>';
+  return '<div class="inspector-section"><h3>Component activity</h3><div class="properties">'+nodes.map(node=>{
+    const frame = itemFrame(node,scene.id);
+    return `<label>${esc(frame.title ?? node.title)}${activitySelect(frame,'data-scene-focus="'+esc(node.id)+'"')}</label>`;
+  }).join('')+'</div></div>';
 }
 
 export function inspectorMarkup(project,type,item,scene = project.scenes[0]) {
@@ -110,7 +121,8 @@ export function inspectorMarkup(project,type,item,scene = project.scenes[0]) {
       choose('Motion','motion',item.motion,[['flow','Moving packets'],['off','Still']]) +
       choose('Route','route',item.route,[['angled','Rounded elbows'],['straight','Direct']]) +
       choose('Appears in','reveal',item.reveal,revealOptions) + '</div>' +
-      actions([['reverse','Reverse','connect'],['delete','Delete','trash']]);
+      actions([...(item.kind==='request' ? [['add-response','Add response','connect']] : []),
+        ['reverse','Reverse','connect'],['delete','Delete','trash']]);
   } else {
     const index = project.scenes.indexOf(item);
     details = inspectorCard('film',item.title,'Scene ' + (index+1) + ' of ' + project.scenes.length) + '<div class="properties">' +

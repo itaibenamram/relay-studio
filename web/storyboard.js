@@ -1,8 +1,10 @@
 export const SCENE_NOTE_LIMIT = 180;
 export const FLOW_DELAY_LIMIT = 12;
 
+const nodeStates = ['highlighted','active','inactive'];
+
 const frameFields = {
-  node:{ title:32, detail:48, highlight:'boolean' },
+  node:{ title:32, detail:48, highlight:'boolean', state:'node-state' },
   edge:{ title:38, active:'boolean', delay:'delay' },
 };
 
@@ -20,6 +22,8 @@ export function normalizeFrames(raw,type,sceneIds) {
         result[key] = value.trim().slice(0,rule);
       } else if (rule==='boolean' && typeof value==='boolean') {
         result[key] = value;
+      } else if (rule==='node-state' && nodeStates.includes(value)) {
+        result[key] = value;
       } else if (rule==='delay' && Number.isFinite(value)) {
         result[key] = Math.max(0,Math.min(FLOW_DELAY_LIMIT,Math.round(value*10)/10));
       }
@@ -31,6 +35,10 @@ export function normalizeFrames(raw,type,sceneIds) {
 
 export function itemFrame(item,sceneId) {
   return item?.frames && Object.hasOwn(item.frames,sceneId) ? item.frames[sceneId] : {};
+}
+
+export function componentState(frame) {
+  return frame.state ?? (frame.highlight ? 'highlighted' : 'auto');
 }
 
 export function setItemFrame(item,sceneId,frame) {
@@ -54,26 +62,25 @@ export function scenePresentation(project,reveal) {
   const nodeFrames = new Map(project.nodes.map(node=>[node.id,[]]));
   const edgeFrames = new Map(project.edges.map(edge=>[edge.id,[]]));
   project.scenes.forEach((scene,step)=>{
-    const visibleEdges = project.edges.filter(edge=>edgeStep(edge)<=step);
-    const focused = new Set(project.nodes.filter(node=>reveal(node)<=step && itemFrame(node,scene.id).highlight).map(node=>node.id));
-    for (const edge of visibleEdges) {
-      if (itemFrame(edge,scene.id).active!==true) continue;
-      focused.add(edge.from);
-      focused.add(edge.to);
-    }
-    const hasFocus = focused.size>0;
-    const visible = new Set(visibleEdges);
-    for (const node of project.nodes) {
-      nodeFrames.get(node.id).push({ ...itemFrame(node,scene.id), emphasis:hasFocus ? focused.has(node.id) ? 2 : 1 : 0 });
-    }
+    const states = new Map(project.nodes.map(node=>[node.id,componentState(itemFrame(node,scene.id))]));
+    const hasFocus = project.nodes.some(node=>reveal(node)<=step &&
+      ['highlighted','active'].includes(states.get(node.id)));
     for (const edge of project.edges) {
       const frame = itemFrame(edge,scene.id);
-      const relevant = !hasFocus || focused.has(edge.from) || focused.has(edge.to);
-      const active = visible.has(edge) && (frame.active ?? relevant);
+      const from = states.get(edge.from);
+      const to = states.get(edge.to);
+      const connectsFocus = [from,to].some(state=>state==='highlighted' || state==='active');
+      const active = edgeStep(edge)<=step && from!=='inactive' && to!=='inactive' &&
+        (frame.active ?? (!hasFocus || connectsFocus));
       edgeFrames.get(edge.id).push({
-        ...frame, emphasis:active && hasFocus ? 2 : hasFocus ? 1 : 0,
+        ...frame, emphasis:active ? hasFocus ? 2 : 0 : 1,
         flow:active && edge.motion==='flow' ? frame.delay ?? 0 : null,
       });
+    }
+    for (const node of project.nodes) {
+      const state = states.get(node.id);
+      const emphasis = state==='highlighted' ? 2 : state==='inactive' ? 1 : 0;
+      nodeFrames.get(node.id).push({...itemFrame(node,scene.id),emphasis});
     }
   });
   return {nodes:nodeFrames,edges:edgeFrames,edgeStep};
@@ -97,6 +104,9 @@ export function applyScene(svg,step,animate = true,restart = false) {
       variant.classList.toggle('scene-text-hidden',!visible);
       variant.setAttribute('aria-hidden',String(!visible));
       if (visible && item.hasAttribute('aria-label')) item.setAttribute('aria-label',variant.dataset.textName);
+    }
+    if (item.hasAttribute('data-peer-reveal')) {
+      item.classList.toggle('edge-peer-visible',Number(item.dataset.peerReveal)<=step);
     }
     if (!item.hasAttribute('data-flow-steps')) continue;
     const traffic = item.querySelector('.edge-traffic');

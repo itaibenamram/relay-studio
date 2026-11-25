@@ -32,18 +32,31 @@ function midpoint(path) {
   return first.map((value,i)=>(value+second[i])/2);
 }
 
-test('parallel MCP calls and opposing signals have distinct paths and correctly directed arrows',()=>{
+test('parallel calls keep their lanes and a request and response share one directional route',()=>{
   const project = inventoryProject();
   const routes = layout(project);
   const [list,call,request,response] = project.edges.map(edge=>routes.get(edge.id));
-  for (const [a,b] of [[list,call],[request,response]]) {
-    const [ax,ay] = midpoint(a.path);
-    const [bx,by] = midpoint(b.path);
-    assert.ok(Math.hypot(ax-bx,ay-by)>25);
-    assert.notEqual(a.label.center,b.label.center);
-  }
+  const [ax,ay] = midpoint(list.path);
+  const [bx,by] = midpoint(call.path);
+  assert.ok(Math.hypot(ax-bx,ay-by)>25);
+  assert.notEqual(list.label.center,call.label.center);
+  assert.equal(request.peer.id,project.edges[3].id);
+  assert.equal(response.peer.id,project.edges[2].id);
+  assert.equal(request.path,'M'+response.end+'L'+request.end);
+  assert.equal(response.path,'M'+request.end+'L'+response.end);
   assert.ok(Math.cos(request.angle*Math.PI/180)>0);
   assert.ok(Math.cos(response.angle*Math.PI/180)<0);
+  assert.notEqual(request.label.center,response.label.center);
+  const last = project.scenes.at(-1).id;
+  const canvas = drawDiagram(project,last,{allStages:true});
+  assert.equal((canvas.match(/class="shared-track/g) || []).length,1);
+  assert.ok(canvas.includes('path="'+request.path+'"'));
+  assert.ok(canvas.includes('path="'+response.path+'"'));
+  assert.match(canvas,/class="edge-arrow"[^>]*fill="#6e53a9"/);
+  assert.match(canvas,/class="edge-arrow"[^>]*fill="#307664"/);
+  const early = exportedSVG(project,project.scenes[1].id);
+  assert.equal((early.match(/class="shared-track/g) || []).length,1);
+  assert.doesNotMatch(early,/Stock count/);
 });
 
 test('an existing lane and its label keep their position when later links are revealed or exported',()=>{

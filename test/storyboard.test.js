@@ -35,14 +35,15 @@ test('MCP frames and scene notes round-trip through editable Relay source',()=>{
   assert.deepEqual(itemFrame(project.nodes[0],'s3'),{});
 });
 
-test('active links add focus without suppressing other relevant traffic',()=>{
+test('connector activity and component highlights are independent',()=>{
   const project = readDiagramFile(JSON.stringify(spec));
   const presentation = scenePresentation(project,sceneTiming(project,'s2').reveal);
-  assert.equal(presentation.nodes.get('n-server')[1].emphasis,2);
-  assert.equal(presentation.nodes.get('n-db')[1].emphasis,1);
+  assert.equal(presentation.nodes.get('n-client')[1].emphasis,2);
+  assert.equal(presentation.nodes.get('n-server')[1].emphasis,0);
+  assert.equal(presentation.nodes.get('n-db')[1].emphasis,0);
   assert.equal(presentation.edges.get('e1')[1].flow,null);
   assert.equal(presentation.edges.get('e2')[1].flow,.4);
-  assert.equal(presentation.edges.get('e3')[1].flow,0);
+  assert.equal(presentation.edges.get('e3')[1].flow,null);
   assert.equal(presentation.edges.get('e1')[2].flow,0);
   assert.equal(presentation.nodes.get('n-server')[2].emphasis,0);
   const canvas = drawDiagram(project,'s2',{editor:true,allStages:true});
@@ -86,7 +87,7 @@ test('visible links flow together until focus or a quiet override makes them idl
   assert.deepEqual(flows(2),[0,0,null,null]);
 });
 
-test('focused component art renders an animated base outline and exports a static outline',()=>{
+test('focus animates the existing component outlines and preserves them in static export',()=>{
   const project = readDiagramFile(JSON.stringify({
     title:'Focus shapes',
     nodes:[
@@ -95,11 +96,13 @@ test('focused component art renders an animated base outline and exports a stati
     ],
   }));
   const canvas = drawDiagram(project,'s1',{allStages:true});
-  assert.match(canvas,/class="node-focus-wave"[^>]*>\s*<path d="M/);
-  assert.match(canvas,/class="node-focus-wave"[^>]*>\s*<ellipse cy="21"/);
+  assert.match(canvas,/@keyframes relay-outline-pulse/);
+  assert.match(canvas,/<path class="component-outline"/);
+  assert.match(canvas,/<ellipse class="component-outline" cy="-45"/);
+  assert.doesNotMatch(canvas,/class="node-focus/);
   const staticSVG = exportedSVG(project,'s1');
-  assert.match(staticSVG,/class="node-focus"/);
-  assert.doesNotMatch(staticSVG,/class="node-focus-wave"/);
+  assert.match(staticSVG,/class="node scene-focused"/);
+  assert.doesNotMatch(staticSVG,/data-emphasis=/);
   assert.match(exportedHTML(project),/setPlaybackMotion\(svg,motion\)/);
 });
 
@@ -137,4 +140,26 @@ test('packets keep their phase across scenes and cancel delays when a link goes 
   now = 2;
   applyScene(svg,4);
   assert.deepEqual(starts,[0,.6,2,2.6,0,.6]);
+});
+
+test('component states round-trip and connector overrides leave node emphasis untouched',()=>{
+  const project = readDiagramFile(JSON.stringify({
+    title:'Shared connector controls',
+    scenes:['Traffic','Pause request','Pause node'],
+    nodes:[
+      {id:'client',type:'client',frames:[{step:1,state:'active'},{step:2,state:'active'},{step:3,state:'inactive'}]},
+      {id:'api',type:'server',frames:[1,2,3].map(step=>({step,state:'highlighted'}))},
+    ],
+    edges:[
+      {from:'client',to:'api',frames:[{step:2,active:false},{step:3,active:true}]},
+      {from:'api',to:'client',kind:'response'},
+    ],
+  }));
+  assert.deepEqual(readDiagramFile(writeDiagramSource(project)),project);
+  const presentation = scenePresentation(project,sceneTiming(project,'s1').reveal);
+  assert.deepEqual(presentation.nodes.get('n-client').map(frame=>frame.emphasis),[0,0,1]);
+  assert.deepEqual(presentation.nodes.get('n-api').map(frame=>frame.emphasis),[2,2,2]);
+  assert.deepEqual(presentation.edges.get('e1').map(frame=>frame.flow),[0,null,null]);
+  assert.deepEqual(presentation.edges.get('e2').map(frame=>frame.flow),[0,0,null]);
+  assert.throws(()=>diagramSource.compile({title:'Bad state',nodes:[{id:'bad',type:'note',frames:[{step:1,state:'unknown'}]}]}),/state/);
 });

@@ -66,8 +66,9 @@ export function createDiagramSource(catalog) {
             subtitle:{type:'string', maxLength:48},
             frames:{
               ...sceneFrames({label:{type:'string',minLength:1,maxLength:32},subtitle:{type:'string',maxLength:48},
-                highlight:{type:'boolean'}}),
-              description:'Change this component’s text or highlight it in individual scenes. Each override applies only to its step.',
+                state:{type:'string',enum:['highlighted','active','inactive']},
+                highlight:{type:'boolean',description:'Legacy shorthand for highlighted.'}}),
+              description:'Change component text or state in individual scenes. Active keeps it at full strength. Highlighted adds a pulse. Inactive stops its links.',
             },
             step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene, 1-indexed. Default: 1.'},
             color:{type:'string', enum:colors},
@@ -235,6 +236,7 @@ export function createDiagramSource(catalog) {
       ...(entry.label!==undefined ? {title:entry.label.trim()} : {}),
       ...(entry.subtitle!==undefined ? {detail:entry.subtitle.trim()} : {}),
       ...(entry.highlight!==undefined ? {highlight:entry.highlight} : {}),
+      ...(entry.state!==undefined ? {state:entry.state} : {}),
     });
     const edgeFrame = entry => ({
       ...(entry.label!==undefined ? {title:entry.label.trim()} : {}),

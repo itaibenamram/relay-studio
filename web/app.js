@@ -6,6 +6,7 @@ import {
   W, H, MIN_SCALE, MAX_SCALE, LIMITS, AREA_DEFAULTS, AREA_MIN_SIZE, AREA_MAX_SIZE,
   sceneContents, validateProject, exampleProject,
 } from './project.js';
+import { pairResponses } from './connections.js';
 import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
 import { exportedHTML, exportedSVG } from './export.js';
 import { readDiagramFile, writeDiagramSource } from './source.js';
@@ -840,11 +841,14 @@ function commitFrameProperty(target) {
   const raw = target.value.trim();
   let value;
   if (target.dataset.frameHide) value = target.checked ? '' : undefined;
-  else if (field==='highlight') value = target.checked || undefined;
+  else if (field==='state') {
+    delete frame.highlight;
+    value = raw==='auto' ? undefined : raw;
+  }
   else if (field==='active') value = raw==='auto' ? undefined : raw==='true';
   else if (field==='delay') value = raw === '' ? undefined : clamp(Math.round(Number(raw)*10)/10,0,FLOW_DELAY_LIMIT);
   else value = raw || undefined;
-  if (frame[field]===value) return;
+  if (field!=='state' && frame[field]===value) return;
   if (value===undefined) delete frame[field];
   else frame[field] = value;
   stopSequence();
@@ -860,8 +864,9 @@ function commitProperty(target) {
     const node = project.nodes.find(item=>item.id===target.dataset.sceneFocus);
     if (!node) return;
     const frame = {...itemFrame(node,sceneId)};
-    if (target.checked) frame.highlight = true;
-    else delete frame.highlight;
+    delete frame.highlight;
+    if (target.value==='auto') delete frame.state;
+    else frame.state = target.value;
     stopSequence();
     edit(()=>setItemFrame(node,sceneId,frame));
     inspector.querySelector('[data-scene-focus="'+CSS.escape(node.id)+'"]')?.focus({preventScroll:true});
@@ -924,6 +929,22 @@ inspector.addEventListener('click',event => {
     edit(()=>setItemFrame(item,sceneId,{}));
   }
   if (action==='duplicate') duplicateNode();
+  if (action==='add-response' && selection?.type==='edge') {
+    const request = getSelected();
+    const reverse = pairResponses(project.edges).get(request.id);
+    if (reverse) { selectItem('edge',reverse.id); return; }
+    if (project.edges.length>=LIMITS.edges) { showToast('This project already has '+LIMITS.edges+' connections.'); return; }
+    const response = {
+      id:freshId(),from:request.to,to:request.from,title:'Response',kind:'response',motion:'flow',
+      route:request.route,reveal:sceneId,
+    };
+    stopSequence();
+    edit(()=>{
+      project.edges.push(response);
+      selection = {type:'edge',id:response.id};
+    });
+    return;
+  }
   if (action==='reverse' && selection?.type==='edge') {
     edit(() => { [item.from,item.to] = [item.to,item.from]; });
   }
