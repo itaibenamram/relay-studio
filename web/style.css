@@ -85,11 +85,13 @@ svg { display: block; }
 #diagram .edge { cursor: pointer; }
 #diagram.panning, #diagram.panning .node, #diagram.panning .edge { cursor: grab; }
 #diagram.connecting, #diagram.connecting .node { cursor: crosshair; }
+#diagram.connecting .resize-handle { display: none; }
 #diagram.dragging, #diagram.dragging .node, #diagram.dragging .edge { cursor: grabbing; }
 #diagram .node:focus-visible, #diagram .edge:focus-visible { outline: none; }
 #diagram .node:focus-visible .node-hit { stroke: #8b66e9; stroke-width: 2; }
 .tools, .zoom { display: flex; align-items: center; gap: 3px; padding: 4px; border: 1px solid #e7deef; border-radius: 9px; background: #fffcfff5; box-shadow: 0 3px 8px #39265309; }
 .tools { position: absolute; left: 13px; top: 13px; }
+.two-way-tool { display: inline-flex; justify-content: center; gap: 4px; width: auto; padding-inline: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .tool-divider { width: 1px; height: 17px; background: var(--border); margin: 0 2px; }
 .view-status { position: absolute; top: 16px; right: 13px; pointer-events: none; display: flex; align-items: center; gap: 5px; max-width: 60%; border: 1px solid #e7deef; border-radius: 7px; background: #fffcffeb; padding: 5px 8px; color: #625771; font-size: 11px; font-weight: 650; }
 .view-status:empty { display: none; }
@@ -209,7 +211,7 @@ body.presenting .add-scene { display: none; }
 }
 @media (max-width: 690px) {
   .add-scene { position: sticky; right: 0; z-index: 1; background: white; }
-  .view-status { max-width: calc(100% - 175px); overflow: hidden; white-space: nowrap; }
+  .view-status { top: 55px; max-width: calc(100% - 16px); overflow: hidden; white-space: nowrap; }
 }
 
 .scene-entry { position: relative; display: flex; flex: 1 0 141px; min-width: 0; }
@@ -256,6 +258,11 @@ body.presenting .area-hit { pointer-events: none; }
 .inspector-group-body { padding: 9px; }
 .inspector-group .properties { margin: 0; }
 .selected-card + .inspector-section { border: 0; padding-top: 9px; }
+.make-two-way { width: 100%; margin-top: 9px; justify-content: flex-start; background: #f0ebfd; color: var(--purple-dark); border-color: #e5dbfa; }
+.connection-pair { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.connection-pair span { display: flex; align-items: center; gap: 5px; font-weight: 700; color: var(--purple-dark); }
+.connection-pair .button { min-height: 30px; padding: 4px 6px; font-size: 12px; }
+.connection-pair + .inspector-section, .make-two-way + .inspector-section { border: 0; padding-top: 8px; }
 .connector-options { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 11px; }
 .connector-options label { display: grid; gap: 4px; font-size: 12px; font-weight: 650; }
 .signal-option { position: relative; }

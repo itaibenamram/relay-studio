@@ -126,10 +126,13 @@ export function inspectorMarkup(project,type,item,scene = project.scenes[0]) {
     const to = project.nodes.find(node => node.id === item.to);
     const peer = pairResponses(project.edges).get(item.id);
     const sharedRoute = item.kind==='response' && peer ? peer.route : item.route;
-    const label = peer ? (item.kind==='request' ? 'Edit response' : 'Edit request') : 'Add response';
-    const linkAction = peer || item.kind==='request' ? [['add-response',label,'exchange']] : [];
+    const connectionAction = peer ?
+      `<div class="connection-pair"><span>${icon('exchange')}Two-way</span>
+        <button type="button" class="button secondary" data-inspect-action="other-direction">${item.kind==='request' ? 'Edit response' : 'Edit request'}</button></div>` :
+      item.kind==='event' ? '' :
+      `<button type="button" class="button secondary make-two-way" data-inspect-action="make-two-way">${icon('exchange')}Make two-way</button>`;
     details = inspectorCard('connect',item.title || 'Connection',from.title + ' → ' + to.title) +
-      actions([...linkAction,['reverse','Reverse','exchange'],['delete','Delete','trash']]) +
+      connectionAction + actions([['reverse','Reverse','exchange'],['delete','Delete','trash']]) +
       '<div class="connector-options"><div class="signal-option" style="--signal:'+flowColors[item.kind]+'">' +
       choose('Signal','kind',item.kind,[['request','Request'],['event','Event'],['response','Response']]) + '</div>' +
       choose('Route','route',sharedRoute,[['straight','Direct'],['angled','Curved']]) + '</div>' +

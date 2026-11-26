@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { routeConnections } from '../web/connections.js';
+import { makeTwoWay,pairResponses,routeConnections } from '../web/connections.js';
 import { applyScene, componentAttachment, drawDiagram, nodeBox } from '../web/diagram.js';
+import { sceneTiming } from '../web/project.js';
+import { scenePresentation } from '../web/storyboard.js';
 import { exportedSVG } from '../web/export.js';
-import { readDiagramFile } from '../web/source.js';
+import { readDiagramFile,writeDiagramSource } from '../web/source.js';
 
 function inventoryProject() {
   return readDiagramFile(JSON.stringify({
@@ -145,4 +147,37 @@ test('a direct route touches the projected laptop base at a diagonal and honors 
   }));
   assert.ok(distance<1);
   assert.ok(start[0]>project.nodes[0].x);
+});
+
+test('two-way creation adds both directions in one scene and starts the exchange even with other components focused',()=>{
+  const project = inventoryProject();
+  project.nodes[2].frames = {s1:{state:'highlighted'}};
+  const [client,server] = project.nodes;
+  let counter = 0;
+  const options = {from:client.id,to:server.id,sceneId:'s1',createId:()=>String(++counter)};
+  const result = makeTwoWay([],options);
+  const [request,response] = result.edges;
+  assert.deepEqual([request.kind,request.from,request.to],['request',client.id,server.id]);
+  assert.deepEqual([response.kind,response.from,response.to],['response',server.id,client.id]);
+  assert.equal(pairResponses(result.edges).get(request.id),response);
+  assert.equal(makeTwoWay(result.edges,options).edges,result.edges);
+  const presentation = scenePresentation({...project,edges:result.edges},sceneTiming(project,'s1').reveal);
+  assert.deepEqual(result.edges.map(edge=>presentation.edges.get(edge.id)[0].flow),[0,0]);
+});
+
+test('converting a selected parallel request keeps the response on that request through source export',()=>{
+  const project = inventoryProject();
+  const [first,second] = project.edges;
+  let counter = 0;
+  const {edges,id} = makeTwoWay(project.edges,{
+    from:second.from,to:second.to,selected:second,sceneId:'s2',createId:()=>`new-${++counter}`,
+  });
+  assert.equal(id,second.id);
+  assert.equal(edges.length,project.edges.length+1);
+  assert.equal(pairResponses(edges).has(first.id),false);
+  assert.equal(pairResponses(edges).get(second.id).kind,'response');
+  assert.equal(edges[1].title,second.title);
+  const imported = readDiagramFile(writeDiagramSource({...project,edges}));
+  assert.equal(pairResponses(imported.edges).has(imported.edges[0].id),false);
+  assert.equal(pairResponses(imported.edges).get(imported.edges[1].id).kind,'response');
 });

@@ -16,7 +16,7 @@ Select a scene to edit component activity together. **Highlighted** pulses a hal
 
 Scenes use 1-based steps in Relay source and MCP. A node frame can use `{"step":2,"subtitle":"Order saved","state":"active"}`, with `highlighted` and `inactive` also supported. A connector frame can use `{"step":2,"label":"Order #1042","active":true,"delay":0.4}`. Each override applies to its own scene.
 
-Choose **Add response** on a request, or specify a reverse edge with `"kind":"response"` in Relay source. Relay pairs opposite requests and responses on a shared track with directional arrows and colored packets. While both directions are active, each request arrives before the response travels back. A response’s packet delay adds time between arrival and reply. Each direction keeps its own label and scene activity. Additional same-direction requests keep their own lanes.
+Choose **Two-way** in the canvas toolbar, then select the source and target. For an existing request or response, select the line and choose **Make two-way**. In Relay source, add a reverse edge with `"kind":"response"`. Use the same optional `pair` ID on the two edges to distinguish them from parallel links. Relay pairs opposite requests and responses on a shared track with directional arrows and colored packets. While both directions are active, each request arrives before the response travels back. A response’s packet delay adds time between arrival and reply. Each direction keeps its own label and scene activity. Additional same-direction requests keep their own lanes.
 
 ## Group components in an area
 

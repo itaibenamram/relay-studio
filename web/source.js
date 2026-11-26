@@ -108,6 +108,7 @@ export function createDiagramSource(catalog) {
             from:nodeId, to:nodeId,
             label:{type:'string', maxLength:38},
             kind:{type:'string', enum:signals, description:'Defaults to request.'},
+            pair:{...nodeId,description:'Give a request and its reverse response the same ID to pair them explicitly.'},
             step:{type:'integer', minimum:1, maximum:limits.scenes, description:'First visible scene. Defaults to when both endpoints are visible.'},
             route:{type:'string', enum:['straight','angled']},
             still:{type:'boolean', description:'Set true for a connection without moving packets.'},
@@ -291,6 +292,7 @@ export function createDiagramSource(catalog) {
         id:'e'+(index+1),from:'n-'+edge.from,to:'n-'+edge.to,
         title:edge.label?.trim() ?? '',kind:edge.kind, motion:edge.still ? 'off' : 'flow',
         route:edge.route ?? defaultRoute,reveal:'s'+edge.step,
+        ...(edge.pair ? {pair:edge.pair} : {}),
         ...framesAt(edge.frames,'Connection '+(index+1)+' frames',edgeFrame),
       })),
     };
@@ -338,6 +340,7 @@ export function createDiagramSource(catalog) {
         from:aliases.get(edge.from),to:aliases.get(edge.to),
         ...(edge.title ? {label:edge.title} : {}),
         ...(edge.kind!=='request' ? {kind:edge.kind} : {}),
+        ...(edge.pair ? {pair:edge.pair} : {}),
         ...(edge.motion==='off' ? {still:true} : {}),
         ...(edge.route!==defaultRoute ? {route:edge.route} : {}),
         ...(step!==defaultStep ? {step} : {}),

@@ -1,4 +1,4 @@
-import { longestText } from './storyboard.js';
+import { itemFrame,longestText,setItemFrame } from './storyboard.js';
 
 const LABEL_HEIGHT = 22;
 const LANE_SPACING = 32;
@@ -60,24 +60,50 @@ function pointAlong({samples,stops,distance},fraction) {
   return mix(samples[next-1],samples[next],(at-stops[next-1])/(stops[next]-stops[next-1]));
 }
 
-// Each response can share one reverse request's track. Extra requests keep their own lanes.
+// Explicit pairing keeps parallel requests independent. Older files pair by direction and order.
 export function pairResponses(edges) {
+  const keyFor = (from,to,pair) => JSON.stringify([from,to,pair ?? null]);
   const available = new Map();
   for (const edge of edges) {
     if (edge.kind!=='request') continue;
-    const key = JSON.stringify([edge.from,edge.to]);
+    const key = keyFor(edge.from,edge.to,edge.pair);
     if (!available.has(key)) available.set(key,[]);
     available.get(key).push(edge);
   }
   const peers = new Map();
   for (const edge of edges) {
     if (edge.kind!=='response') continue;
-    const request = available.get(JSON.stringify([edge.to,edge.from]))?.shift();
+    const request = available.get(keyFor(edge.to,edge.from,edge.pair))?.shift();
     if (!request) continue;
     peers.set(request.id,edge);
     peers.set(edge.id,request);
   }
   return peers;
+}
+
+export function makeTwoWay(edges,{from,to,sceneId,createId,selected}) {
+  const peers = pairResponses(edges);
+  const original = selected ?? edges.find(edge=>edge.kind==='request' && edge.from===from && edge.to===to);
+  const existing = original && peers.get(original.id);
+  if (existing) return {edges,id:existing.id};
+
+  const direction = (source,target,kind,title) => ({
+    id:createId(),from:source,to:target,kind,title,reveal:sceneId,motion:'flow',route:original?.route ?? 'straight',
+  });
+  const request = original?.kind==='request' ? original : direction(from,to,'request','Request');
+  const response = original?.kind==='response' ? original : direction(to,from,'response','Response');
+  const pair = createId().replaceAll('-','');
+  const directions = [request,response].map(edge=>{
+    const updated = {...edge,pair};
+    // Create moving traffic in this scene while respecting existing explicit overrides.
+    if (edge.motion==='flow' && itemFrame(edge,sceneId).active===undefined) {
+      setItemFrame(updated,sceneId,{...itemFrame(edge,sceneId),active:true});
+    }
+    return updated;
+  });
+  const updatedEdges = edges.map(edge=>directions.find(direction=>direction.id===edge.id) ?? edge);
+  updatedEdges.push(...directions.filter(edge=>edge.id!==original?.id));
+  return {edges:updatedEdges,id:original?.id ?? request.id};
 }
 
 function destinationHit(route) {

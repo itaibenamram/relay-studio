@@ -79,6 +79,7 @@ export function validateProject(data) {
       id:id(item.id), from:item.from, to:item.to, title:text(item.title,38),
       kind:Object.hasOwn(flowColors,item.kind) ? item.kind : 'request', motion:item.motion==='off' ? 'off' : 'flow',
       route:item.route==='angled' ? 'angled' : 'straight', reveal:reveal(item.reveal),
+      ...(typeof item.pair==='string' && /^[a-zA-Z0-9_-]{1,32}$/.test(item.pair) ? {pair:item.pair} : {}),
       ...normalizeFrames(item.frames,'edge',sceneIds),
     };
   });

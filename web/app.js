@@ -6,7 +6,7 @@ import {
   W, H, MIN_SCALE, MAX_SCALE, LIMITS, AREA_DEFAULTS, AREA_MIN_SIZE, AREA_MAX_SIZE,
   sceneContents, validateProject, exampleProject,
 } from './project.js';
-import { pairResponses } from './connections.js';
+import { makeTwoWay,pairResponses } from './connections.js';
 import { areaGeometry, drawnArea, areaMembersInBox } from './areas.js';
 import { exportedHTML, exportedSVG } from './export.js';
 import { readDiagramFile, writeDiagramSource } from './source.js';
@@ -35,6 +35,7 @@ let sceneId = 'full';
 let selection = { type: 'node', id: 'gateway' };
 let tool = 'select';
 let connectFrom = null;
+const isConnectionTool = () => tool==='connect' || tool==='two-way';
 let grid = true;
 let playing = !reducedMotion;
 let sequencing = false;
@@ -200,19 +201,19 @@ function renderDiagram({reuse = false, animate = true} = {}) {
     }
   }
   const frameNode = !presenting && (tool==='select' && selection?.type==='node' ? getSelected() :
-    tool==='connect' && project.nodes.find(node=>node.id===connectFrom));
+    isConnectionTool() && project.nodes.find(node=>node.id===connectFrom));
   const overlay = $('selection-overlay');
   const onScene = frameNode && scene.byId.has(frameNode.id);
   overlay.innerHTML = onScene && width > 0 ? selectionFrame(frameNode,boxW/width) : '';
   diagram.setAttribute('aria-label', presenting ? 'Animated isometric diagram' : 'Editable isometric diagram');
-  diagram.classList.toggle('connecting', tool==='connect' && !presenting);
+  diagram.classList.toggle('connecting', isConnectionTool() && !presenting);
   diagram.classList.toggle('panning', tool==='pan');
   diagram.classList.toggle('drawing-area',tool==='area' && !presenting);
   updatePlayback();
   $('zoom-level').textContent = Math.round(camera.zoom*100) + '%';
   $('grid-toggle').setAttribute('aria-pressed', String(grid));
-  $('view-status').textContent = presenting ? getScene().title : tool === 'connect' ?
-    (connectFrom ? 'Select the destination' : 'Select the starting component') : tool === 'pan' ? 'Drag to pan' :
+  $('view-status').textContent = presenting ? getScene().title : isConnectionTool() ?
+    (connectFrom ? 'Select the target component' : 'Select the source component') : tool === 'pan' ? 'Drag to pan' :
     tool === 'area' ? 'Drag around components to group them' : getScene().title;
   const caption = $('scene-caption');
   const note = getScene().note ?? '';
@@ -415,16 +416,40 @@ function forgetAreaMember(area,id) {
   }
 }
 
+function connectTwoWay(from,to,selected) {
+  const result = makeTwoWay(project.edges,{from,to,sceneId,createId:freshId,selected});
+  if (result.edges.length>LIMITS.edges) {
+    showToast('This project already has '+LIMITS.edges+' connections.');
+    return;
+  }
+  if (result.edges===project.edges) {
+    setTool('select');
+    selectItem('edge',result.id);
+    return;
+  }
+  stopSequence();
+  edit(()=>{
+    project.edges = result.edges;
+    selection = {type:'edge',id:result.id};
+  });
+  setTool('select');
+  showToast('Two-way connection created');
+}
+
 function addEdge(id) {
   if (!connectFrom) {
     selection = { type:'node', id };
-    setTool('connect',id);
+    setTool(tool,id);
     renderInspector();
     renderLayers();
     return;
   }
   if (connectFrom === id) {
-    setTool('connect');
+    setTool(tool);
+    return;
+  }
+  if (tool==='two-way') {
+    connectTwoWay(connectFrom,id);
     return;
   }
   if (project.edges.length >= LIMITS.edges) { showToast('This project already has '+LIMITS.edges+' connections.'); return; }
@@ -562,9 +587,9 @@ diagram.addEventListener('pointerdown',event => {
   const panning = tool==='pan' || event.button===1 || event.altKey;
   const drawing = tool==='area' && !panning;
   if (presenting && !panning) return;
-  if (!panning && tool==='connect') {
+  if (!panning && isConnectionTool()) {
     if (nodeId) addEdge(nodeId);
-    else setTool('connect');
+    else setTool(tool);
     event.preventDefault();
     return;
   }
@@ -744,7 +769,7 @@ diagram.addEventListener('keydown',event => {
   if (!['Enter',' '].includes(event.key)) return;
   event.preventDefault();
   event.stopPropagation();
-  if (type==='node' && tool==='connect') addEdge(id);
+  if (type==='node' && isConnectionTool()) addEdge(id);
   else selectItem(type,id);
 });
 
@@ -776,7 +801,7 @@ diagram.addEventListener('drop',event => {
 $('layers').addEventListener('click',event => {
   const button = event.target.closest('[data-layer]');
   if (!button) return;
-  if (button.dataset.layer==='node' && tool==='connect') {
+  if (button.dataset.layer==='node' && isConnectionTool()) {
     const needed = project.nodes.find(node=>node.id===button.dataset.id).reveal;
     if (!sceneContents(project,sceneId).byId.has(button.dataset.id)) {
       // Retain the source while moving to a scene containing the selected destination.
@@ -954,21 +979,13 @@ inspector.addEventListener('click',event => {
     edit(()=>setItemFrame(item,sceneId,{}));
   }
   if (action==='duplicate') duplicateNode();
-  if (action==='add-response' && selection?.type==='edge') {
-    const request = getSelected();
-    const reverse = pairResponses(project.edges).get(request.id);
-    if (reverse) { selectItem('edge',reverse.id); return; }
-    if (project.edges.length>=LIMITS.edges) { showToast('This project already has '+LIMITS.edges+' connections.'); return; }
-    const response = {
-      id:freshId(),from:request.to,to:request.from,title:'Response',kind:'response',motion:'flow',
-      route:request.route,reveal:sceneId,
-    };
-    stopSequence();
-    edit(()=>{
-      project.edges.push(response);
-      selection = {type:'edge',id:response.id};
-    });
-    return;
+  if (action==='make-two-way' && selection?.type==='edge') {
+    const [from,to] = item.kind==='response' ? [item.to,item.from] : [item.from,item.to];
+    connectTwoWay(from,to,item);
+  }
+  if (action==='other-direction' && selection?.type==='edge') {
+    const peer = pairResponses(project.edges).get(item.id);
+    if (peer) selectItem('edge',peer.id);
   }
   if (action==='reverse' && selection?.type==='edge') {
     edit(() => { [item.from,item.to] = [item.to,item.from]; });
@@ -1077,7 +1094,7 @@ document.addEventListener('keydown',event => {
   }
   if (key==='v') setTool('select');
   if (key==='h') setTool('pan');
-  if (key==='c') setTool('connect');
+  if (key==='c') setTool(event.shiftKey ? 'two-way' : 'connect');
   if (key==='a') setTool('area');
   if (key==='g') { grid = !grid; renderDiagram(); }
 });
@@ -1113,7 +1130,7 @@ function ask(title,text,confirmLabel,callback) {
 
 $('help').addEventListener('click',() => {
   const shortcuts = [
-    ['Select, pan, connect, draw area','V · H · C · A'],['Toggle grid','G'],['Play or pause','Space'],
+    ['Select, pan, connect, draw area','V · H · C · A'],['Two-way connection','Shift+C'],['Toggle grid','G'],['Play or pause','Space'],
     ['Replay storyboard','R'],['Previous / next scene','← · →'],['Undo / redo','Ctrl/⌘ Z · Shift Z'],
     ['Duplicate component','Ctrl/⌘ D'],['Delete selection','Del'],['Exit tool or present mode','Esc'],
     ['Edit the focused label','F2'],['Nudge the focused component','Arrow keys'],
