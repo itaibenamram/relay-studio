@@ -26,7 +26,7 @@ export function createDiagramSource(catalog) {
   const nodeId = {type:'string', minLength:1, maxLength:32, pattern:'^[a-zA-Z0-9_-]+$'};
   const coordinate = {type:'number', minimum:-50000, maximum:50000, description:'Optional canvas coordinate. Usually omit.'};
   const defaultDuration = (index,count) => index===count-1 ? 5 : 4;
-  const defaultRoute = kind => kind==='response' ? 'angled' : 'straight';
+  const defaultRoute = 'straight';
   const stepNumber = {type:'integer',minimum:1,maximum:limits.scenes};
   const sceneFrames = properties => ({
     type:'array',maxItems:limits.scenes,
@@ -113,7 +113,7 @@ export function createDiagramSource(catalog) {
             still:{type:'boolean', description:'Set true for a connection without moving packets.'},
             frames:{
               ...sceneFrames({label:{type:'string',maxLength:38},active:{type:'boolean'},
-                delay:{type:'number',minimum:0,maximum:flowDelayLimit}}),
+                delay:{type:'number',minimum:0,maximum:flowDelayLimit,description:'A paired response uses this as extra wait after the request arrives.'}}),
               description:'Change the connection message, activate or quiet the flow, or delay its packets in a scene. Each override applies only to its step.',
             },
           },
@@ -290,7 +290,7 @@ export function createDiagramSource(catalog) {
       edges:edges.map((edge,index)=>({
         id:'e'+(index+1),from:'n-'+edge.from,to:'n-'+edge.to,
         title:edge.label?.trim() ?? '',kind:edge.kind, motion:edge.still ? 'off' : 'flow',
-        route:edge.route ?? defaultRoute(edge.kind),reveal:'s'+edge.step,
+        route:edge.route ?? defaultRoute,reveal:'s'+edge.step,
         ...framesAt(edge.frames,'Connection '+(index+1)+' frames',edgeFrame),
       })),
     };
@@ -339,7 +339,7 @@ export function createDiagramSource(catalog) {
         ...(edge.title ? {label:edge.title} : {}),
         ...(edge.kind!=='request' ? {kind:edge.kind} : {}),
         ...(edge.motion==='off' ? {still:true} : {}),
-        ...(edge.route!==defaultRoute(edge.kind) ? {route:edge.route} : {}),
+        ...(edge.route!==defaultRoute ? {route:edge.route} : {}),
         ...(step!==defaultStep ? {step} : {}),
         ...(frames.length ? {frames} : {}),
       };

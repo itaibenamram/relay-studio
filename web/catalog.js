@@ -11,6 +11,7 @@ export const icons = {
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   cursor: '<path d="m5 3 13 10-6.2.5-3.5 5.4L5 3Z"/>',
   hand: '<path d="M8 13V6a1.4 1.4 0 0 1 2.8 0v5-7a1.4 1.4 0 0 1 2.8 0v7-6a1.4 1.4 0 0 1 2.8 0v7-4a1.4 1.4 0 0 1 2.8 0v6a7 7 0 0 1-7 7h-.6a5 5 0 0 1-4-2L4 14a1.5 1.5 0 0 1 2.3-1.9L8 14"/>',
+  exchange: '<path d="M3 8h17m-4-4 4 4-4 4m5 4H4m4-4-4 4 4 4"/>',
   connect: '<circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="6.5" r="2.5"/><path d="M8 17.5h3a2.5 2.5 0 0 0 2.5-2.5V9a2.5 2.5 0 0 1 2.5-2.5"/>',
   area: '<path d="m3 12 9-7 9 7-9 7-9-7Z" stroke-dasharray="2 2"/><path d="M12 9v6m-3-3h6"/>',
   grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/>',

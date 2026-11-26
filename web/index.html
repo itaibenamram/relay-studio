@@ -37,8 +37,8 @@
     </div>
   </header>
 
-  <main class="studio">
-    <aside class="library" aria-label="Component library">
+  <main class="studio" data-mobile-panel="components">
+    <aside id="component-panel" class="library" aria-label="Component library">
       <div class="side-title"><span data-icon="library"></span><h2>Components</h2></div>
       <p class="side-hint">Drag or click to add</p>
       <div id="palette" class="palette"></div>
@@ -99,7 +99,11 @@
       </section>
     </section>
 
-    <aside class="inspector" aria-label="Inspector">
+    <div class="mobile-panels" role="group" aria-label="Editing panels">
+      <button type="button" data-panel-choice="components" aria-controls="component-panel" aria-pressed="true" data-icon="library">Components</button>
+      <button type="button" data-panel-choice="inspector" aria-controls="inspector-panel" aria-pressed="false" data-icon="settings">Inspector</button>
+    </div>
+    <aside id="inspector-panel" class="inspector" aria-label="Inspector">
       <div class="side-title"><span data-icon="settings"></span><h2>Inspector</h2></div>
       <div id="inspector-content"></div>
     </aside>

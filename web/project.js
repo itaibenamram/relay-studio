@@ -28,7 +28,7 @@ export function exampleProject() {
     ],
     areas: [],
     edges: [
-      { id: 'submit', from: 'client', to: 'gateway', title: 'POST /orders', kind: 'request', motion: 'flow', route: 'angled', reveal: 'request', frames:{request:{active:true}} },
+      { id: 'submit', from: 'client', to: 'gateway', title: 'POST /orders', kind: 'request', motion: 'flow', route: 'straight', reveal: 'request', frames:{request:{active:true}} },
       { id: 'write', from: 'gateway', to: 'store', title: 'write order', kind: 'request', motion: 'flow', route: 'straight', reveal: 'persist', frames:{persist:{active:true,title:'Save order #1042'}} },
       { id: 'order-event', from: 'gateway', to: 'queue', title: 'order.created', kind: 'event', motion: 'flow', route: 'straight', reveal: 'publish', frames:{publish:{active:true}} },
       { id: 'consume', from: 'queue', to: 'worker', title: 'consume', kind: 'event', motion: 'flow', route: 'straight', reveal: 'full', frames:{full:{active:true,delay:.4}} },
@@ -78,7 +78,7 @@ export function validateProject(data) {
     return {
       id:id(item.id), from:item.from, to:item.to, title:text(item.title,38),
       kind:Object.hasOwn(flowColors,item.kind) ? item.kind : 'request', motion:item.motion==='off' ? 'off' : 'flow',
-      route:item.route==='straight' ? 'straight' : 'angled', reveal:reveal(item.reveal),
+      route:item.route==='angled' ? 'angled' : 'straight', reveal:reveal(item.reveal),
       ...normalizeFrames(item.frames,'edge',sceneIds),
     };
   });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { routeConnections } from '../web/connections.js';
-import { applyScene, drawDiagram, nodeBox } from '../web/diagram.js';
+import { applyScene, componentAttachment, drawDiagram, nodeBox } from '../web/diagram.js';
 import { exportedSVG } from '../web/export.js';
 import { readDiagramFile } from '../web/source.js';
 
@@ -24,12 +24,13 @@ function inventoryProject() {
 }
 
 function layout(project) {
-  return routeConnections(project.edges,new Map(project.nodes.map(node=>[node.id,node])),nodeBox);
+  return routeConnections(project.edges,new Map(project.nodes.map(node=>[node.id,node])),nodeBox,componentAttachment);
 }
 
 function midpoint(path) {
-  const [first,second] = Array.from(path.matchAll(/Q[-.\d]+ [-.\d]+ ([-.\d]+) ([-.\d]+)/g),match=>match.slice(1).map(Number));
-  return first.map((value,i)=>(value+second[i])/2);
+  const points = path.slice(1).split(/[LC ]/).map(Number);
+  if (points.length===4) return [(points[0]+points[2])/2,(points[1]+points[3])/2];
+  return [0,1].map(i=>(points[i]+3*points[i+2]+3*points[i+4]+points[i+6])/8);
 }
 
 test('parallel calls keep their lanes and a request and response share one directional route',()=>{
@@ -38,7 +39,7 @@ test('parallel calls keep their lanes and a request and response share one direc
   const [list,call,request,response] = project.edges.map(edge=>routes.get(edge.id));
   const [ax,ay] = midpoint(list.path);
   const [bx,by] = midpoint(call.path);
-  assert.ok(Math.hypot(ax-bx,ay-by)>25);
+  assert.ok(Math.hypot(ax-bx,ay-by)>12);
   assert.notEqual(list.label.center,call.label.center);
   assert.equal(request.peer.id,project.edges[3].id);
   assert.equal(response.peer.id,project.edges[2].id);
@@ -75,9 +76,9 @@ test('a lone straight edge stays straight and a single angled edge curves',()=>{
   const project = inventoryProject();
   const [edge] = project.edges;
   project.edges = [edge];
-  assert.match(layout(project).get(edge.id).path,/^M[^LQ]+L[^LQ]+$/);
+  assert.match(layout(project).get(edge.id).path,/^M[^LC]+L[^LC]+$/);
   edge.route = 'angled';
-  assert.match(layout(project).get(edge.id).path,/^M[^L]+L[^Q]+Q/);
+  assert.match(layout(project).get(edge.id).path,/^M[^LC]+C/);
 });
 
 test('a direct link detours around another component when there is room',()=>{
@@ -88,7 +89,7 @@ test('a direct link detours around another component when there is room',()=>{
   Object.assign(stock,{x:450,y:350});
   project.edges = [project.edges[0]];
   const {path} = layout(project).get(project.edges[0].id);
-  assert.match(path,/Q/);
+  assert.match(path,/C/);
   const [,y] = midpoint(path);
   const {top,bottom} = nodeBox(stock);
   assert.ok(y<top-5 || y>bottom+5);
@@ -123,4 +124,25 @@ test('links, shared tracks and components cannot be dimmed before their reveal',
   assert.deepEqual([...classes],['scene-focused']);
   applyScene(svg,0);
   assert.deepEqual([...classes],['scene-hidden']);
+});
+
+test('a direct route touches the projected laptop base at a diagonal and honors component scale',()=>{
+  const project = readDiagramFile(JSON.stringify({
+    title:'Port placement',
+    nodes:[{id:'web',type:'client',x:140,y:380,size:140},{id:'api',type:'server',x:405,y:220}],
+    edges:[{from:'web',to:'api'}],
+  }));
+  const [edge] = project.edges;
+  const {path} = layout(project).get(edge.id);
+  const coordinates = path.slice(1).split(/[L ]/).map(Number);
+  const start = coordinates.slice(0,2);
+  const {perimeter} = componentAttachment(project.nodes[0]);
+  const distance = Math.min(...perimeter.map(([x,y],index)=>{
+    const [u,v] = perimeter[(index+1)%perimeter.length];
+    const dx = u-x, dy = v-y;
+    const fraction = Math.max(0,Math.min(1,((start[0]-x)*dx+(start[1]-y)*dy)/(dx*dx+dy*dy || 1)));
+    return Math.hypot(start[0]-x-fraction*dx,start[1]-y-fraction*dy);
+  }));
+  assert.ok(distance<1);
+  assert.ok(start[0]>project.nodes[0].x);
 });

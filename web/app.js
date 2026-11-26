@@ -268,9 +268,27 @@ function renderScenes() {
   }
 }
 
+const studio = document.querySelector('.studio');
+const panelChoices = [...studio.querySelectorAll('[data-panel-choice]')];
+function setMobilePanel(panel) {
+  studio.dataset.mobilePanel = panel;
+  for (const choice of panelChoices) choice.setAttribute('aria-pressed',String(choice.dataset.panelChoice===panel));
+}
+for (const choice of panelChoices) choice.addEventListener('click',()=>setMobilePanel(choice.dataset.panelChoice));
+
 function renderInspector() {
   if (!getSelected()) selection = null;
+  const id = selection?.id ?? '';
+  const sameItem = inspector.dataset.item===id;
+  const groups = new Map(Array.from(inspector.querySelectorAll('details[data-inspector-group]'),
+    group=>[group.dataset.inspectorGroup,group.open]));
   inspector.innerHTML = inspectorMarkup(project,selection?.type,getSelected(),getScene());
+  inspector.dataset.item = id;
+  if (sameItem) {
+    for (const group of inspector.querySelectorAll('details[data-inspector-group]')) {
+      if (groups.has(group.dataset.inspectorGroup)) group.open = groups.get(group.dataset.inspectorGroup);
+    }
+  } else if (id) setMobilePanel('inspector');
 }
 
 function updatePlayback() {
@@ -413,7 +431,7 @@ function addEdge(id) {
   const edgeId = freshId();
   edit(() => {
     project.edges.push({
-      id:edgeId, from:connectFrom, to:id, title:'', kind:'request', motion:'flow', route:'angled', reveal:sceneId,
+      id:edgeId, from:connectFrom, to:id, title:'', kind:'request', motion:'flow', route:'straight', reveal:sceneId,
     });
     selection = { type:'edge', id:edgeId };
     stopSequence();
@@ -895,8 +913,11 @@ function commitProperty(target) {
     target.value = getSelected()[field] ?? '';
     return;
   }
-  const item = getSelected();
-  if (!item) return;
+  const selected = getSelected();
+  if (!selected) return;
+  const request = selection?.type==='edge' && field==='route' && selected.kind==='response' ?
+    pairResponses(project.edges).get(selected.id) : null;
+  const item = request ?? selected;
   const value = target.value;
   const next = target.type==='number' ?
     clamp(value==='' ? item[field] : Math.round(Number(value)),Number(target.min),Number(target.max)) : value;
@@ -905,6 +926,10 @@ function commitProperty(target) {
   remember();
   item[field] = next;
   if (field==='duration') { sceneRemaining = undefined; scheduleScene(); }
+  if (field==='kind') {
+    renderInspector();
+    inspector.querySelector('[data-field="kind"]')?.focus({preventScroll:true});
+  }
   if (field==='type') {
     inspector.querySelector('.selected-icon').innerHTML = icon(next);
     inspector.querySelector('.selected-meta small').textContent = components[next].name;

@@ -27,7 +27,7 @@ function arcSegment(center,radius,from,to) {
 }
 
 // The front and rear chains meet at the tangencies of the projected outline.
-export function roundedTile({halfU,halfV,radius,topZ,depth,centerU = 0,centerV = 0}) {
+function tileGeometry({halfU,halfV,radius,topZ,depth,centerU = 0,centerV = 0}) {
   const r = Math.min(radius,halfU,halfV);
   const [u1,u2] = [centerU-halfU+r,centerU+halfU-r];
   const [v1,v2] = [centerV-halfV+r,centerV+halfV-r];
@@ -45,13 +45,17 @@ export function roundedTile({halfU,halfV,radius,topZ,depth,centerU = 0,centerV =
     arcSegment(left,r,135,180),[onArc(back,r,radians(180))],
     arcSegment(back,r,180,270),[onArc(right,r,radians(270))],arcSegment(right,r,270,315),
   ];
+  return {rightStart,leftStart,leading,trailing,topZ,bottomZ:topZ-depth};
+}
+
+export function roundedTile(options) {
+  const {rightStart,leftStart,leading,trailing,topZ,bottomZ} = tileGeometry(options);
   const at = ([u,v],z) => point(projectIso(u,v,z));
   const trace = (segments,z) => segments.map(segment =>
     (segment.length===1 ? 'L' : 'C') + segment.map(pair=>at(pair,z)).join(' ')
   ).join('');
   const topRight = at(rightStart,topZ);
   const topLeft = at(leftStart,topZ);
-  const bottomZ = topZ-depth;
   const bottomRight = at(rightStart,bottomZ);
   const bottomLeft = at(leftStart,bottomZ);
   const topFront = trace(leading,topZ);
@@ -62,4 +66,28 @@ export function roundedTile({halfU,halfV,radius,topZ,depth,centerU = 0,centerV =
     top:'M'+topRight+topFront+rearRim+'Z',
     frontRim:'M'+topRight+topFront,
   };
+}
+
+// Ports use the same projected lower rim, side and upper rim as the artwork.
+export function tilePerimeter(options) {
+  const {rightStart,leftStart,leading,trailing,topZ,bottomZ} = tileGeometry(options);
+  const sample = (start,segments,z) => {
+    const points = [];
+    let previous = start;
+    for (const segment of segments) {
+      if (segment.length===3) {
+        const [b,c,d] = segment;
+        for (const t of [.25,.5,.75,1]) {
+          const u = 1-t;
+          points.push(projectIso(...previous.map((value,i)=>u**3*value+3*u*u*t*b[i]+3*u*t*t*c[i]+t**3*d[i]),z));
+        }
+      } else {
+        points.push(projectIso(...segment[0],z));
+      }
+      previous = segment.at(-1);
+    }
+    return points;
+  };
+  return [projectIso(...rightStart,bottomZ),...sample(rightStart,leading,bottomZ),
+    projectIso(...leftStart,topZ),...sample(leftStart,trailing,topZ)];
 }

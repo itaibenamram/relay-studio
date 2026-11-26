@@ -5,7 +5,7 @@ import { exportedHTML,exportedSVG } from '../web/export.js';
 import { createAuthoring } from '../worker/authoring.js';
 import { sceneTiming,validateProject } from '../web/project.js';
 import { diagramSource,readDiagramFile,writeDiagramSource } from '../web/source.js';
-import { applyScene,itemFrame,scenePresentation,setItemFrame } from '../web/storyboard.js';
+import { applyScene,exchangeCue,itemFrame,scenePresentation,setItemFrame } from '../web/storyboard.js';
 
 const spec = {
   format:'relay/v1',title:'Tool lookup',
@@ -97,9 +97,10 @@ test('focus pulses a geometry-derived halo without animating the component outli
   }));
   const canvas = drawDiagram(project,'s1',{allStages:true});
   assert.match(canvas,/<g class="component-art">/);
-  assert.match(canvas,/<feMorphology in="SourceAlpha" operator="dilate" radius="0"/);
-  assert.match(canvas,/<feComposite in="expanded" in2="SourceAlpha" operator="out"/);
-  assert.match(canvas,/<feMergeNode in="halo"\/><feMergeNode in="SourceGraphic"\/>/);
+  assert.match(canvas,/<feGaussianBlur in="SourceAlpha" stdDeviation="1.25"/);
+  assert.match(canvas,/<feComposite in="far-blur" in2="SourceAlpha" operator="out"/);
+  assert.match(canvas,/<feMergeNode in="near-halo"\/><feMergeNode in="SourceGraphic"\/>/);
+  assert.doesNotMatch(canvas,/feMorphology/);
   const staticSVG = exportedSVG(project,'s1');
   assert.match(staticSVG,/class="node scene-focused"/);
   assert.doesNotMatch(staticSVG,/id="relay-silhouette-pulse"/);
@@ -162,4 +163,44 @@ test('component states round-trip and connector overrides leave node emphasis un
   assert.deepEqual(presentation.edges.get('e1').map(frame=>frame.flow),[0,null,null]);
   assert.deepEqual(presentation.edges.get('e2').map(frame=>frame.flow),[0,0,null]);
   assert.throws(()=>diagramSource.compile({title:'Bad state',nodes:[{id:'bad',type:'note',frames:[{step:1,state:'unknown'}]}]}),/state/);
+});
+
+test('a paired response starts after request arrival and uses the same repeat period',()=>{
+  const outbound = exchangeCue(.4,.3,1.25,false).split(',').map(Number);
+  const inbound = exchangeCue(.3,.4,1.25,true).split(',').map(Number);
+  assert.deepEqual(outbound,[.4,1.25,3.22]);
+  assert.deepEqual(inbound,[2.13,1.25,3.22]);
+  assert.ok(inbound[0]>outbound[0]+outbound[1]);
+  assert.ok(inbound[0]+inbound[1]<outbound[0]+outbound[2]);
+  assert.equal(exchangeCue(0,null,1.25,false),'');
+});
+
+test('the player starts one packet per direction on the shared exchange clock',()=>{
+  const starts = [];
+  const makeDirection = (id,start)=> {
+    const makeTraffic = () => ({
+      dataset:{},classList:{toggle(){}},cloneNode:makeTraffic,replaceWith(next){ traffic=next; },
+      querySelectorAll:()=>[0,.6].map((offset,index)=>({
+        dataset:{offset},
+        querySelectorAll:()=>[{
+          localName:'animateMotion',attrs:{},
+          setAttribute(name,value){ this.attrs[name]=value; },
+          beginElementAt(time){ starts.push({id,index,time,...this.attrs}); },
+        }],
+      })),
+    });
+    let traffic = makeTraffic();
+    return {
+      dataset:{revealStep:'0',flowSteps:'0',exchangeSteps:start+',1,2.42'},
+      classList:{toggle(){}},removeAttribute(){},setAttribute(){},
+      hasAttribute:attribute=>attribute==='data-flow-steps',
+      querySelectorAll:()=>[],querySelector:()=>traffic,
+    };
+  };
+  const edges = [makeDirection('request',0),makeDirection('response',1.18)];
+  applyScene({classList:{toggle(){}},querySelectorAll:()=>edges},0);
+  assert.deepEqual(starts.map(({id,index,time,dur})=>[id,index,time,dur]),[
+    ['request',0,0,'2.42s'],['response',0,1.18,'2.42s'],
+  ]);
+  assert.ok(starts.every(packet=>packet.keyPoints==='0;1;1'));
 });

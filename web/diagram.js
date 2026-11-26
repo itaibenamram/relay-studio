@@ -1,10 +1,10 @@
-import { projectIso, roundedTile } from './geometry.js';
+import { projectIso, roundedTile, tilePerimeter } from './geometry.js';
 
 import { colors, components, flowColors, icons, esc } from './catalog.js';
 import { W, H, MIN_SCALE, MAX_SCALE, sceneContents, sceneTiming } from './project.js';
 import { areaGeometry, areaMarkup } from './areas.js';
 import { routeConnections } from './connections.js';
-import { longestText,scenePresentation } from './storyboard.js';
+import { longestText,scenePresentation,exchangeCue,packetTravel } from './storyboard.js';
 
 export { applyScene } from './storyboard.js';
 
@@ -52,9 +52,26 @@ const tileDepth = {
   'load-balancer':17,'object-storage':13,'api-gateway':16,'external-service':13,
 };
 
+const tileOptions = type => ({...tileBase,depth:tileDepth[type]});
+
 function block(c,type) {
-  const geometry = roundedTile({...tileBase,depth:tileDepth[type]});
-  return plate(geometry,c.top,c.wall);
+  return plate(roundedTile(tileOptions(type)),c.top,c.wall);
+}
+
+const cylinderPerimeter = [0,1].flatMap(half=>Array.from({length:17},(_,index)=>{
+  const angle = (half+index/16)*Math.PI;
+  return [48*Math.cos(angle),(half ? -45 : 21)+(half ? 23 : 23.5)*Math.sin(angle)];
+}));
+const componentPerimeters = new Map(Object.keys(tileDepth).map(type=>[type,tilePerimeter(tileOptions(type))]));
+componentPerimeters.set('database',cylinderPerimeter);
+
+export function componentAttachment(node) {
+  const scale = node.size/100;
+  const centerY = node.type==='database' ? -12 : tileDepth[node.type]/2-tileBase.topZ;
+  return {
+    center:[node.x,node.y+centerY*scale],
+    perimeter:componentPerimeters.get(node.type).map(([x,y])=>[node.x+x*scale,node.y+y*scale]),
+  };
 }
 
 function computer(c) {
@@ -349,26 +366,28 @@ function nodeMarkup(node,frames,revealStep,activeStep,options) {
 
 const edgeInk = {request:'#6e53a9',response:'#307664',event:'#9a5936'};
 
-function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,peerStep,options) {
+function edgeMarkup(edge,route,frames,from,to,revealStep,activeStep,peerStep,peerFrames,tripDistance,options) {
   const {path,end,angle,distance,label,peer,hit} = route;
   const ink = edgeInk[edge.kind];
   const shown = frames[activeStep];
   const fallback = from.title+' to '+to.title;
   const canAnimate = options.allStages && frames.some(frame=>frame.flow!==null);
   const flow = canAnimate ? ' data-flow-steps="'+frames.map(frame=>frame.flow ?? '').join(',')+'"' : '';
+  const duration = packetTravel(tripDistance);
+  const exchange = canAnimate && peer ? ' data-exchange-steps="' + frames.map((frame,index)=>
+    exchangeCue(frame.flow,peerFrames[index].flow,duration,edge.kind==='response')).join(';') + '"' : '';
   const share = peer && options.allStages ? ' data-peer-reveal="'+peerStep+'"' : '';
   const peerVisible = peerStep<=activeStep ? ' edge-peer-visible' : '';
-  const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,flow+share,'edge',(shown.title ?? edge.title) || fallback,peerVisible);
+  const attrs = itemAttrs(edge,frames,revealStep,activeStep,options,flow+share+exchange,'edge',(shown.title ?? edge.title) || fallback,peerVisible);
   const response = peer && edge.kind==='response';
-  const duration = Math.max(.96,Math.min(4.2,distance/108))*(response ? 1.09 : 1);
   const count = distance>100 ? 2 : 1;
   const packets = canAnimate ? `<g class="edge-traffic packet-hidden" pointer-events="none" aria-hidden="true">${
-    Array.from({length:count},(_,index)=>`<g class="edge-packet" data-offset="${(duration*index/count+(response ? .21 : 0)).toFixed(2)}" opacity="0">
+    Array.from({length:count},(_,index)=>`<g class="edge-packet" data-offset="${(duration*index/count).toFixed(2)}" opacity="0">
       ${response ?
         `<circle r="4.8" fill="#fff" stroke="${edgeInk.response}" stroke-width="2.1"/>` :
         `<circle r="4.7" fill="${flowColors[edge.kind]}" stroke="#fff" stroke-width="1.5"/>`}
-      <animateMotion dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite" calcMode="paced" path="${path}"/>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.10;.85;1"
+      <animateMotion data-default-timing="${duration}s|paced||" dur="${duration}s" begin="indefinite" repeatCount="indefinite" calcMode="paced" path="${path}"/>
+      <animate data-default-timing="${duration}s|linear|0;.10;.85;1|0;1;1;0" attributeName="opacity" values="0;1;1;0" keyTimes="0;.10;.85;1"
         dur="${duration.toFixed(2)}s" begin="indefinite" repeatCount="indefinite"/>
     </g>`).join('')}</g>` : '';
   const caption = textVariants(edge,frames,activeStep,options.allStages,title=>{
@@ -413,19 +432,24 @@ function sharedTrack(edge,route,presentation,active) {
     ${edgeTrack(path,'#695f71')}</g>`;
 }
 
-// Start from the painted silhouette and composite the animated echo behind the original artwork.
+// The two fixed soft shells crossfade. Changing a morphology radius steps between raster pixels.
 const silhouettePulse = `
-  <filter id="relay-silhouette-pulse" x="-20%" y="-25%" width="140%" height="150%">
-    <feMorphology in="SourceAlpha" operator="dilate" radius="0" result="expanded">
-      <animate attributeName="radius" values="0;3.2;5;0" keyTimes="0;.42;.86;1" dur="2.8s" repeatCount="indefinite"/>
-    </feMorphology>
-    <feComposite in="expanded" in2="SourceAlpha" operator="out" result="contour"/>
-    <feGaussianBlur in="contour" stdDeviation=".6" result="soft-contour"/>
-    <feFlood flood-color="#51445f" flood-opacity="0" result="halo-ink">
-      <animate attributeName="flood-opacity" values="0;.46;.32;0;0" keyTimes="0;.16;.44;.83;1" dur="2.8s" repeatCount="indefinite"/>
+  <filter id="relay-silhouette-pulse" x="-24%" y="-30%" width="148%" height="160%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="1.25" result="near-blur"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="3.3" result="far-blur"/>
+    <feComposite in="near-blur" in2="SourceAlpha" operator="out" result="near-mask"/>
+    <feComposite in="far-blur" in2="SourceAlpha" operator="out" result="far-mask"/>
+    <feFlood flood-color="#45394d" flood-opacity=".08" result="near-ink">
+      <animate attributeName="flood-opacity" values=".08;.76;.08;.08" keyTimes="0;.26;.73;1" calcMode="spline"
+        keySplines=".28 0 .58 1;.36 0 .62 1;0 0 1 1" dur="2.65s" repeatCount="indefinite"/>
     </feFlood>
-    <feComposite in="halo-ink" in2="soft-contour" operator="in" result="halo"/>
-    <feMerge><feMergeNode in="halo"/><feMergeNode in="SourceGraphic"/></feMerge>
+    <feFlood flood-color="#51445f" flood-opacity="0" result="far-ink">
+      <animate attributeName="flood-opacity" values="0;.59;0" keyTimes="0;.47;1" calcMode="spline"
+        keySplines=".36 0 .61 1;.41 0 .62 1" dur="2.65s" repeatCount="indefinite"/>
+    </feFlood>
+    <feComposite in="near-ink" in2="near-mask" operator="in" result="near-halo"/>
+    <feComposite in="far-ink" in2="far-mask" operator="in" result="far-halo"/>
+    <feMerge><feMergeNode in="far-halo"/><feMergeNode in="near-halo"/><feMergeNode in="SourceGraphic"/></feMerge>
   </filter>`;
 
 const diagramMotion = `
@@ -458,7 +482,7 @@ export function drawDiagram(project, sceneId, options = {}) {
   const { nodes, edges, areas, byId } = options.allStages ?
     { nodes:project.nodes, edges:project.edges, areas:project.areas ?? [], byId:allNodes } :
     sceneContents(project,sceneId);
-  const routes = routeConnections(project.edges,allNodes,nodeBox);
+  const routes = routeConnections(project.edges,allNodes,nodeBox,componentAttachment);
   const presentation = scenePresentation(project,reveal);
   const included = new Set(edges.map(edge=>edge.id));
   const sharedTracks = edges.filter(edge=>{
@@ -485,7 +509,9 @@ export function drawDiagram(project, sceneId, options = {}) {
       const to = byId.get(edge.to);
       const route = routes.get(edge.id);
       const peerStep = route.peer ? presentation.edgeStep(route.peer) : Infinity;
-      return edgeMarkup(edge,route,presentation.edges.get(edge.id),from,to,presentation.edgeStep(edge),active,peerStep,options);
+      const peerFrames = presentation.edges.get(route.peer?.id);
+      const tripDistance = route.peer && edge.kind==='response' ? routes.get(route.peer.id).distance : route.distance;
+      return edgeMarkup(edge,route,presentation.edges.get(edge.id),from,to,presentation.edgeStep(edge),active,peerStep,peerFrames,tripDistance,options);
     }).join('') +
     nodes.slice().sort((a,b) => a.y-b.y).map(node=>nodeMarkup(node,presentation.nodes.get(node.id),reveal(node),active,options)).join('') +
     '</g>' + (options.editor ? '<g id="selection-overlay"></g>' : '');
@@ -494,7 +520,7 @@ export function drawDiagram(project, sceneId, options = {}) {
 export function diagramBox(project,sceneId,padding = 45) {
   const allNodes = new Map(project.nodes.map(node=>[node.id,node]));
   const { nodes,edges,areas } = sceneId===undefined ? project : sceneContents(project,sceneId);
-  const routes = routeConnections(project.edges,allNodes,nodeBox);
+  const routes = routeConnections(project.edges,allNodes,nodeBox,componentAttachment);
   const sizes = [
     ...nodes.map(node=>nodeBox(node,true)),
     ...edges.map(edge=>routes.get(edge.id).bounds),
