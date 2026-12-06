@@ -1,6 +1,10 @@
 # Relay Studio
 
-Relay Studio is an editor for animated isometric system diagrams. Arrange components, connect them, and use the storyboard to reveal the flow step by step. Export playable HTML, SVG, PNG, or editable project JSON.
+relay-studio is an MCP tool (`create_diagram`) that lets AI agents create animated isometric system diagrams.
+
+Quickstart: with Node.js 20 or newer, run `npm run dev` and open http://localhost:4173.
+
+The editor arranges components, connects them, and uses the storyboard to reveal the flow step by step. Export playable HTML, SVG, PNG, or editable project JSON.
 
 [Open Relay Studio](https://relay-diagram-studio.itaybenamram.chatgpt.site/)
 
@@ -59,7 +63,7 @@ An example tool request
 
 Supported component types are `client`, `server`, `database`, `queue`, `worker`, `users`, `note`, `agent`, `cache`, `load-balancer`, `object-storage`, `api-gateway`, and `external-service`. Edges default to moving request packets. Use `kind: "event"` or `kind: "response"` for other signals, and `still: true` for a static edge. Omit scene titles for a single scene and omit coordinates to use automatic placement. An area’s `members` are component IDs. Its reveal defaults to the earliest member’s scene.
 
-The private Site stores the generated project and gives the agent a short link. The editor keeps changes to that project in the current browser. Export project JSON to move those edits between devices.
+The hosted site stores the generated project and gives the agent a short link. The editor keeps changes to that project in the current browser. Export project JSON to move those edits between devices.
 
 ## Run locally
 
